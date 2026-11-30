@@ -4238,7 +4238,8 @@ async function abrirTrend() {
   try {
     const r = await fetch(t.audio); if (!r.ok) throw new Error('HTTP ' + r.status);
     const blob = await r.blob();
-    file = new File([blob], (t.nome || 'audio-trend').replace(/[\\/:*?"<>|]/g, '') + '.m4a', { type: blob.type || 'audio/mp4' });
+    const ext = /mpeg|mp3/.test(blob.type) ? '.mp3' : '.m4a';
+    file = new File([blob], (t.nome || 'audio-trend').replace(/[\\/:*?"<>|]/g, '') + ext, { type: blob.type || 'audio/mp4' });
   } catch (e) { return toast('Não consegui baixar o áudio da trend. Volte ao radar e clique em "Usar no Meu Editor" de novo.', 6000); }
   await addAudioFromFile(file, t.nome || 'Áudio da trend');
   const ta = S.audios[S.audios.length - 1];
