@@ -383,6 +383,7 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
   }
   // trilhas de áudio extraídas
   for (const a of S.audios) {
+    if (a.trend && E.exporting && E.semTrend) continue;   // exportar sem a música da trend
     const b = buffers.get(a.bufferId); if (!b) continue;
     const aEnd = a.start + (a.out - a.in);
     if (aEnd <= fromT || a.start >= T) continue;
@@ -3436,6 +3437,67 @@ function expTamanho() {
   const mb = total() * (expBr() + 192_000) / 8 / 1e6;
   return `${(expBr() / 1e6).toLocaleString('pt-BR')} Mbps · cerca de ${mb < 10 ? mb.toFixed(1).replace('.', ',') : Math.round(mb)} MB`;
 }
+// ---------- Exportar com áudio de trend (música de terceiros) ----------
+// A música não sai no arquivo por padrão: o caminho seguro é publicar escolhendo o mesmo som dentro do app
+// (as plataformas têm a licença e a trend só conta assim). "Com a música" fica para aprovação, com os créditos no arquivo.
+const temTrend = () => S.audios.some((a) => a.trend);
+const trendDe = () => S.audios.find((a) => a.trend)?.trend || {};
+function escolherModoTrend() {
+  const t = trendDe(), rede = t.rede === 'tiktok' ? 'TikTok' : 'Instagram';
+  openSheet('trend-exp', 'Esse vídeo usa uma música em alta', `
+    <p class="note"><b>${esc(t.nome || 'A música')}</b>${t.artista ? ' · ' + esc(t.artista) : ''} é de terceiros e não vai no arquivo exportado. O vídeo sai sincronizado: ao publicar, você escolhe o mesmo som no ${rede} e a trend conta para você.</p>
+    <button class="btn primary" data-modo="publicar">Publicar no ${rede} com o som (recomendado)</button>
+    <button class="btn" data-modo="sem">Baixar sem a música</button>
+    <button class="btn" data-modo="com">Baixar com a música, só para aprovação</button>
+    <p class="note">“Com a música” leva os créditos (nome, artista e origem) nos dados do arquivo. Créditos não dão licença de uso: use esse arquivo para aprovação do cliente, não para publicar.</p>`, (b) => {
+    b.querySelectorAll('[data-modo]').forEach((el) => el.onclick = () => {
+      if (el.dataset.modo === 'com' && !confirm('Este arquivo leva a música de terceiros. Use só para aprovação: para publicar, escolha o som dentro do app. Continuar?')) return;
+      E.modoTrend = el.dataset.modo; E.semTrend = el.dataset.modo !== 'com';
+      openExport(); startExport(prefs.res || '1080');
+    });
+  });
+}
+function depoisDeExportarTrend() {
+  const t = trendDe(), rede = t.rede === 'tiktok' ? 'TikTok' : 'Instagram';
+  const link = /^https:\/\//.test(t.link || '') ? t.link : '';
+  openSheet('trend-pub', 'Agora publique com o som', `
+    <ol class="note" style="padding-left:18px;margin:0">
+      <li>O vídeo (sem a música) foi salvo${isMobile() ? ' na galeria ou onde você escolheu' : ' em Downloads'}.</li>
+      <li>Toque em <b>Abrir o som no ${rede}</b>: o app abre na página do som (se pedir, entre na sua conta ou instale o app).</li>
+      <li>Toque em <b>${rede === 'TikTok' ? 'Usar este som' : 'Usar áudio'}</b> e escolha o vídeo que acabou de salvar. O som entra sincronizado, desde o começo.</li>
+    </ol>
+    ${link ? `<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener">Abrir o som no ${rede}</a>` : ''}
+    <button class="btn" id="tp-baixar">Salvar o vídeo de novo</button>`, (b) => {
+    $('#tp-baixar', b).onclick = () => lastExport && saveExport(lastExport);
+  });
+}
+// Créditos da música nos metadados do MP4 (moov/udta/meta/ilst: ©nam ©ART ©cmt ©too). Só quando o moov é o último bloco
+// do arquivo (fastStart: false), assim nenhum deslocamento muda. Se não der, devolve o arquivo como está.
+async function comCreditos(blob) {
+  try {
+    const t = trendDe(); const buf = new Uint8Array(await blob.arrayBuffer()); const dv = new DataView(buf.buffer);
+    let pos = 0, moov = -1, moovSize = 0;
+    while (pos + 8 <= buf.length) {
+      const size = dv.getUint32(pos), tipo = String.fromCharCode(...buf.subarray(pos + 4, pos + 8));
+      if (size < 8) return blob;
+      if (tipo === 'moov') { moov = pos; moovSize = size; }
+      pos += size;
+    }
+    if (moov < 0 || moov + moovSize !== buf.length) return blob;
+    const enc = new TextEncoder();
+    const box = (tipo, ...partes) => { const corpo = partes.reduce((n, x) => n + x.length, 0); const o = new Uint8Array(8 + corpo); new DataView(o.buffer).setUint32(0, 8 + corpo); o.set(tipo instanceof Uint8Array ? tipo : enc.encode(tipo), 4); let k = 8; partes.forEach((x) => { o.set(x, k); k += x.length; }); return o; };
+    const copy = Uint8Array.of(0xa9);
+    const tag = (nome, texto) => { const d = enc.encode(texto); const data = new Uint8Array(8 + d.length); new DataView(data.buffer).setUint32(0, 1); data.set(d, 8); return box(new Uint8Array([...copy, ...enc.encode(nome)]), box('data', data)); };
+    const rede = t.rede === 'tiktok' ? 'TikTok' : 'Instagram';
+    const credito = `Música: ${t.nome || ''}${t.artista ? ' — ' + t.artista : ''}. Áudio em alta no ${rede}${t.link ? ' (' + t.link + ')' : ''}. Todos os direitos pertencem aos titulares. Arquivo para aprovação; para publicar, use o som dentro do app.`;
+    const ilst = box('ilst', tag('nam', `Prévia com música — ${t.nome || 'trend'}`), tag('ART', t.artista || ''), tag('cmt', credito), tag('too', 'Meu Editor'));
+    const hdlr = box('hdlr', new Uint8Array(4), new Uint8Array(4), enc.encode('mdir'), enc.encode('appl'), new Uint8Array(9));
+    const udta = box('udta', box('meta', new Uint8Array(4), hdlr, ilst));
+    const out = new Uint8Array(buf.length + udta.length); out.set(buf); out.set(udta, buf.length);
+    new DataView(out.buffer).setUint32(moov, moovSize + udta.length);
+    return new Blob([out], { type: blob.type });
+  } catch (e) { console.warn('créditos', e); return blob; }
+}
 function openExport() {
   if (!S.clips.length) return toast('Adicione um vídeo primeiro');
   if (E.playing) pause();
@@ -3450,6 +3512,7 @@ function openExport() {
       ${[['leve', 'Leve'], ['normal', 'Normal'], ['max', 'Máxima']].map(([k, t]) => `<button class="chip ${(prefs.br || 'normal') === k ? 'on' : ''}" data-br="${k}">${t}</button>`).join('')}
     </div>
     <p class="note" id="exp-tam">${expTamanho()}</p>
+    ${temTrend() && E.modoTrend ? `<p class="note">Música da trend: <b>${E.modoTrend === 'com' ? 'com a música (aprovação)' : E.modoTrend === 'sem' ? 'sem a música' : 'sem a música, para publicar com o som'}</b> · <a href="#" id="exp-modo">trocar</a></p>` : ''}
     <div id="exp-run" style="display:none"><div class="progress"><div id="exp-bar"></div></div><p class="note" id="exp-st"></p></div>
     <button class="btn primary" id="exp-btn">Exportar vídeo</button>
   `, (b) => {
@@ -3461,17 +3524,19 @@ function openExport() {
       if (E.exporting) return;
       prefs.br = el.dataset.br; savePrefs(); b.querySelectorAll('[data-br]').forEach((x) => x.classList.toggle('on', x === el)); expUI();
     });
+    const tm = $('#exp-modo', b); if (tm) tm.onclick = (e) => { e.preventDefault(); if (!E.exporting) { E.modoTrend = null; escolherModoTrend(); } };
     // um único botão: Exportar vídeo → Cancelar (exportando) → Baixar (pronto)
     $('#exp-btn', b).onclick = () => {
       const st = expState();
       if (st === 'run') cancelExport();
       else if (st === 'done') saveExport(lastExport);
+      else if (temTrend() && !E.modoTrend) escolherModoTrend();
       else { expLog({ stage: 'erro-mostrado' }); startExport(prefs.res || '1080'); }
     };
     expUI();
   });
 }
-const expSig = () => snap() + '|' + (prefs.res || '1080') + '|' + (prefs.br || 'normal');
+const expSig = () => snap() + '|' + (prefs.res || '1080') + '|' + (prefs.br || 'normal') + '|' + (temTrend() ? E.modoTrend || '' : '');
 function expState() { return E.exporting ? 'run' : lastExport && lastExport.sig === expSig() ? 'done' : 'idle'; }
 function expUI(st = expState()) {
   const btn = $('#exp-btn'), run = $('#exp-run'); if (!btn) return;
@@ -3516,6 +3581,7 @@ async function startExport(res) {
       if (err) toast('Não consegui exportar: ' + (err.message || err), 4000);
       draw(); return;
     }
+    if (temTrend() && E.modoTrend === 'com') blob = await comCreditos(blob);
     exportReady(blob, 'video/mp4'); draw(); return;
   }
   const dest = actx.createMediaStreamDestination();
@@ -3577,11 +3643,14 @@ function exportReady(blob, type) {
   salvarVersao('Exportado em ' + new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
   const ext = type.includes('mp4') ? 'mp4' : 'webm';
   if (lastExport) URL.revokeObjectURL(lastExport.url);
-  lastExport = { blob, url: URL.createObjectURL(blob), name: `corte-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${ext}`, type, sig: E.expSig };
+  lastExport = { blob, url: URL.createObjectURL(blob), name: `corte-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}${temTrend() ? (E.modoTrend === 'com' ? '-com-musica-aprovacao' : '-sem-musica') : ''}.${ext}`, type, sig: E.expSig };
   if (sheetKind === 'export') expUI();
   if (expEspera) { const w = expEspera; expEspera = null; w.resolve(new File([blob], lastExport.name, { type })); return; }
   // abre a janela de salvar/compartilhar sozinha; se o iPhone bloquear (sem toque recente), fica o botão Baixar
-  saveExport(lastExport).then((ok) => { if (!ok) toast('Vídeo pronto! Toque em Baixar'); });
+  saveExport(lastExport).then((ok) => {
+    if (!ok) toast('Vídeo pronto! Toque em Baixar');
+    if (temTrend() && E.modoTrend === 'publicar') depoisDeExportarTrend();
+  });
 }
 // celular/tablet: abre o compartilhar (Salvar vídeo). Computador: baixa direto, porque o compartilhar do Mac/Windows não tem "salvar".
 const isMobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -4167,6 +4236,9 @@ async function abrirTrend() {
     file = new File([blob], (t.nome || 'audio-trend').replace(/[\\/:*?"<>|]/g, '') + '.m4a', { type: blob.type || 'audio/mp4' });
   } catch (e) { return toast('Não consegui baixar o áudio da trend. Volte ao radar e clique em "Usar no Meu Editor" de novo.', 6000); }
   await addAudioFromFile(file, t.nome || 'Áudio da trend');
+  const ta = S.audios[S.audios.length - 1];
+  if (ta) { ta.trend = { nome: t.nome || '', artista: t.artista || '', rede: t.rede || '', link: t.link || '' }; saveSoon(); }
+  E.modoTrend = null;
   const tr = t.trend || {};
   const rede = t.rede === 'tiktok' ? 'TikTok' : 'Instagram';
   const passos = (tr.roteiro || tr.como_fazer || []).map((x) => `<li>${esc(x)}</li>`).join('');
