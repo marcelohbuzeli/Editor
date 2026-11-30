@@ -1939,7 +1939,7 @@ function drawLayers(ctx, W, H, t, pre) {
   }
 }
 // ---------- Camada de texto (texto livre, independente das legendas automáticas) ----------
-const TEXT_BG = [['', 'Nenhum'], ['#000000', 'Preto'], ['#FFFFFF', 'Branco'], ['#FFD84D', 'Amarelo'], ['#7C4DFF', 'Roxo']];
+const TEXT_BG = ['#000000', '#FFFFFF', '#EEF2F8', '#F1D3B0', '#F7E8B0', '#FFD84D', '#D7FF3A', '#FF6A3D', '#E53950', '#7C4DFF', '#9DB4DE', '#2453C6'];
 function textMetrics(ctx, W, H, L) {
   // texto rico: cada trecho com fonte, cor, tamanho e espaçamento próprios (textorico.js)
   const m = RT.richLayout(ctx, L, W, H, fontCss, W * 0.86);
@@ -1971,9 +1971,9 @@ function drawTextLayer(ctx, W, H, L, t, pre) {
   if (op > 0) {
     ctx.globalAlpha = op;
     if (L.bg) {
-      ctx.fillStyle = L.bg; ctx.beginPath();
+      ctx.save(); ctx.globalAlpha = op * (L.bgOp ?? 1); ctx.fillStyle = L.bg; ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(-bw / 2, -bh / 2, bw, bh, m.fs * 0.25); else ctx.rect(-bw / 2, -bh / 2, bw, bh);
-      ctx.fill();
+      ctx.fill(); ctx.restore();
     }
     if (L.shadow && !L.bg) { ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 12 * m.k; }
     const placed = RT.placeLines(m, L.align || 'center');
@@ -2036,7 +2036,8 @@ function openTextSheet(id, fresh = false) {
     ${rangeRow('tls', 'Espaço entre letras', -10, 60, 1, L.ls || 0, (v) => v, 0)}
     ${rangeRow('tlh', 'Espaço entre linhas', 0.7, 2.4, 0.05, L.lh || 1.2, (v) => (+v).toFixed(2), 1.2)}
     <div class="sec">Fundo</div>
-    <div class="chips">${TEXT_BG.map(([c, l]) => `<button class="chip ${(L.bg || '') === c ? 'on' : ''}" data-bg="${c}">${l}</button>`).join('')}</div>
+    <div class="chips"><button class="chip ${!L.bg ? 'on' : ''}" data-bg="">Nenhum</button>${TEXT_BG.map((x) => `<button class="sw ${(L.bg || '').toUpperCase() === x ? 'on' : ''}" data-bg="${x}" style="background:${x}" aria-label="Fundo ${x}"></button>`).join('')}<input type="color" id="tx-bg" value="${L.bg || '#000000'}" aria-label="Fundo: outra cor"></div>
+    ${rangeRow('tbo', 'Opacidade do fundo', 10, 100, 1, Math.round((L.bgOp ?? 1) * 100), pctf, 100)}
     <div class="row"><label>Sombra</label><span class="spacer"></span><input type="checkbox" class="tg" id="tx-shadow" ${L.shadow ? 'checked' : ''}></div>
     <div class="row"><label>Maiúsculas</label><span class="spacer"></span><input type="checkbox" class="tg" id="tx-upper" ${L.upper ? 'checked' : ''}></div>
     <div class="sec">Posição e tempo</div>
@@ -2122,13 +2123,17 @@ function openTextSheet(id, fresh = false) {
     let cp = null;
     $('#tx-color', b).addEventListener('input', (e) => { if (!cp) cp = snap(); apply('c', e.target.value.toUpperCase(), false); });
     $('#tx-color', b).addEventListener('change', () => { if (cp) pushHist(cp); cp = null; });
-    b.querySelectorAll('[data-bg]').forEach((el) => el.onclick = () => { commit(); L.bg = el.dataset.bg; b.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('on', x === el)); draw(); });
+    b.querySelectorAll('[data-bg]').forEach((el) => el.onclick = () => { commit(); L.bg = el.dataset.bg; if (L.bg) $('#tx-bg', b).value = L.bg; b.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('on', x === el)); draw(); });
+    let bp = null;
+    $('#tx-bg', b).addEventListener('input', (e) => { if (!bp) bp = snap(); L.bg = e.target.value.toUpperCase(); b.querySelectorAll('[data-bg]').forEach((x) => x.classList.remove('on')); draw(); });
+    $('#tx-bg', b).addEventListener('change', () => { if (bp) pushHist(bp); bp = null; });
     $('#tx-shadow', b).addEventListener('change', (e) => { commit(); L.shadow = e.target.checked; draw(); });
     $('#tx-upper', b).addEventListener('change', (e) => { commit(); L.upper = e.target.checked; paint(); draw(); });
     bindRanges(b, {
       ts: { set: (v) => { RT.applyStyle(L, richSel?.a, richSel?.b, 'sz', v); paint(); }, fmt: (v) => v },
       tls: { set: (v) => { RT.applyStyle(L, richSel?.a, richSel?.b, 'ls', v); paint(); }, fmt: (v) => v },
       tlh: { set: (v) => (L.lh = v), fmt: (v) => (+v).toFixed(2) },
+      tbo: { set: (v) => (L.bgOp = v / 100), fmt: pctf },
       lx: { set: (v) => kfPut(T, 'x', v / 100), fmt: pctf, after: renderTimeline }, ly: { set: (v) => kfPut(T, 'y', v / 100), fmt: pctf, after: renderTimeline },
       ld: { set: (v) => (L.out = L.in + v), fmt: sec, after: renderTimeline },
     });
