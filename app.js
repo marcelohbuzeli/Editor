@@ -2,7 +2,7 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=31';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=32';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=26';
@@ -614,7 +614,7 @@ function drawCaption(ctx, W, H, text, cap, s) {
   if (tpl) {
     // modelo de legenda: palavra por palavra, com a combinação de fontes nos destaques (*palavra*)
     const toks = parseMarked(text);
-    drawCapTpl(ctx, W, tpl, toks, capTimes(cap, toks.length), stillPreview ? 1e9 : (s ?? 1e9), fs, c.upper, presetByName(c.anim), { ls: c.ls || 0, lh: c.lh || 1.2, k });
+    drawCapTpl(ctx, W, tpl, toks, capTimes(cap, toks.length), stillPreview ? 1e9 : (s ?? 1e9), fs, c.upper, presetByName(c.anim), { ls: c.ls || 0, lh: c.lh || 1.2, k, still: c.anim === 'none', noColor: c.noColor });
     ctx.restore(); return;
   }
   text = stripMarks(text);
@@ -2631,8 +2631,13 @@ const animSummary = (a, groups = ['in', 'out', 'emph']) => {
   return parts.length ? parts.join(' · ') : 'Nenhuma';
 };
 // Escolha de animação (presets do VysmoText): abas Entrada / Saída / Ênfase, busca e prévia ao vivo.
-// cfg: { title, get() -> {in,out,emph}, set(obj), groups: ['enter','exit','emphasis'], sample, back() }
+// cfg: { title, get() -> {in,out,emph}, set(obj), groups: ['enter','exit','emphasis'], sample, back(),
+//        dflt: rótulo de um chip "padrão" (valor vazio), none: valor gravado ao tocar em "Nenhuma" quando existe padrão }
 let animTab = 'enter', animQuery = '';
+function anInfo(n, cfg) {
+  const p = presetByName(n);
+  return p ? `${animLabel(n)} · ${SPLIT_LABEL[p.s] || ''}` : cfg.dflt && !n ? `${cfg.dflt}.` : 'Sem animação nesta etapa.';
+}
 function openAnimSheet(cfg) {
   const groups = cfg.groups || ['enter', 'exit', 'emphasis'];
   if (!groups.includes(animTab)) animTab = groups[0];
@@ -2641,15 +2646,15 @@ function openAnimSheet(cfg) {
   const q = animQuery.trim().toLowerCase();
   const list = presetsOf(animTab).filter((p) => !q || animLabel(p.n).toLowerCase().includes(q));
   const tabs = groups.length > 1 ? `<div class="tabs">${ANIM_GROUPS.filter(([g]) => groups.includes(g)).map(([g, l]) => `<button class="tab ${animTab === g ? 'on' : ''}" data-ag="${g}">${l}</button>`).join('')}</div>` : '';
-  const pr = presetByName(cur);
   openSheet('anim', cfg.title || 'Animação', `
     <button class="btn" id="an-back">${inlineIc('left')} Voltar</button>
     ${tabs}
     <canvas id="an-prev" class="an-prev"></canvas>
-    <p class="note" id="an-info">${pr ? `${esc(animLabel(cur))} · ${SPLIT_LABEL[pr.s] || ''}` : 'Sem animação nesta etapa.'}</p>
+    <p class="note" id="an-info">${anInfo(cur, cfg)}</p>
     <input id="an-q" class="tx-in" type="search" placeholder="Buscar animação (${presetsOf(animTab).length})" value="${esc(animQuery)}">
     <div class="chips an-list">
-      <button class="chip ${!cur ? 'on' : ''}" data-an="">Nenhuma</button>
+      ${cfg.dflt ? `<button class="chip ${!cur ? 'on' : ''}" data-an="">${esc(cfg.dflt)}</button>` : ''}
+      <button class="chip ${cur === (cfg.dflt ? cfg.none : null) ? 'on' : ''}" data-an="${cfg.dflt ? esc(cfg.none) : ''}">Nenhuma</button>
       ${list.map((p) => `<button class="chip ${cur === p.n ? 'on' : ''}" data-an="${p.n}">${esc(animLabel(p.n))}</button>`).join('')}
     </div>
     <p class="note">Animações do VysmoText (licença MIT). Toque para aplicar; a prévia mostra como fica.</p>`,
@@ -2662,7 +2667,7 @@ function openAnimSheet(cfg) {
     b.querySelectorAll('[data-an]').forEach((el) => el.onclick = () => {
       commit(); const a = { ...(cfg.get() || {}) }; a[key] = el.dataset.an || null; cfg.set(a); sel = a[key];
       b.querySelectorAll('[data-an]').forEach((x) => x.classList.toggle('on', x === el));
-      const p2 = presetByName(sel); $('#an-info', b).textContent = p2 ? `${animLabel(sel)} · ${SPLIT_LABEL[p2.s] || ''}` : 'Sem animação nesta etapa.';
+      $('#an-info', b).textContent = anInfo(sel, cfg);
       t0 = performance.now(); draw(); saveSoon();
     });
     // prévia ao vivo, em loop
@@ -2834,7 +2839,8 @@ function capStyleHTML() {
     ${tpl ? `<div class="sec">Fonte da fala corrida</div>
     <div class="chips"><button class="chip addfont" data-addfont>${inlineIc('plus')} Adicionar fonte</button><button class="chip ${!c.tfont ? 'on' : ''}" data-tfont="">Do modelo</button>${FONTS.map((f) => `<button class="chip ${c.tfont === f.id ? 'on' : ''}" data-tfont="${esc(f.id)}" style="font-family:${esc(f.css)}">${esc(f.id)}</button>`).join('')}</div>` : ''}
     ${tpl ? capTplColorsHTML(c, tpl) : ''}
-    ${tpl ? `<button class="btn" id="cap-anim">${inlineIc('zap')} Entrada das palavras: ${esc(c.anim ? animLabel(c.anim) : 'Padrão do modelo')}</button>` : ''}
+    ${tpl ? `<button class="btn" id="cap-anim">${inlineIc('zap')} Entrada das palavras: ${esc(c.anim === 'none' ? 'Nenhuma' : c.anim ? animLabel(c.anim) : 'Padrão do modelo')}</button>
+    <div class="row"><label>Cor na palavra falada</label><span class="spacer"></span><input type="checkbox" class="tg" id="cap-active" ${!c.noColor && c.anim !== 'none' ? 'checked' : ''} ${c.anim === 'none' ? 'disabled' : ''}></div>` : ''}
     ${tpl ? `<button class="btn primary" id="cap-auto">${inlineIc('zap')} Destacar pontos altos automaticamente</button>
     <p class="note">${esc(tpl.desc)}. A fala corrida sai palavra por palavra na fonte base; nos pontos altos entra a combinação do modelo. Os destaques ficam entre *asteriscos* no texto (aba Legendas): marque ou desmarque à mão quando quiser.${tpl.combo === 'script' ? ' Para a combinação, use duas partes diferentes: *grande* e _manuscrito_ (ex.: conteúdo é *profissão* _mais vida_).' : ''}</p>` : ''}
     ${tpl ? '' : `<div class="sec">Fonte</div>
@@ -2892,7 +2898,9 @@ function bindCapStyle(b) {
   b.querySelectorAll('[data-tpl]').forEach((el) => el.onclick = () => { commit(); c.tpl = el.dataset.tpl || null; savePrefs(); loadTemplateFonts().then(draw); openCaptions('estilo'); });
   const au = $('#cap-auto', b); if (au) au.onclick = () => autoHighlight(au);
   const ca = $('#cap-anim', b);
-  if (ca) ca.onclick = () => openAnimSheet({ title: 'Entrada das palavras', groups: ['enter'], sample: 'isso muda tudo', get: () => ({ in: c.anim || null }), set: (a) => { c.anim = a.in || null; savePrefs(); }, back: () => openCaptions('estilo') });
+  if (ca) ca.onclick = () => openAnimSheet({ title: 'Entrada das palavras', groups: ['enter'], sample: 'isso muda tudo', none: 'none', dflt: 'Padrão do modelo', get: () => ({ in: c.anim || null }), set: (a) => { c.anim = a.in || null; savePrefs(); }, back: () => openCaptions('estilo') });
+  const cact = $('#cap-active', b);
+  if (cact) cact.addEventListener('change', (e) => { commit(); c.noColor = !e.target.checked; savePrefs(); draw(); });
   paintPreviews(b);
   $('#cap-upper', b).addEventListener('change', (e) => { commit(); c.upper = e.target.checked; draw(); });
   bindRanges(b, {
