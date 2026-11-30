@@ -3964,8 +3964,21 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   }).catch(() => {});
 }
 
+// Pedido do radar de Trends: chega pelo localStorage (mesmo site: marcelohbuzeli.github.io) ou pelo link
+// (#trend=<base64url de um JSON>). Fica guardado até a pessoa estar logada e ativa (inclusive depois de comprar
+// e voltar pelo e-mail), então o caminho "Usar no Meu Editor" não se perde no login nem na compra.
+const TREND_KEY = 'editor-trend-pendente';
+(function lerTrendDoLink() {
+  const m = location.hash.match(/(?:^#|&)trend=([^&]+)/); if (!m) return;
+  try {
+    const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const j = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    localStorage.setItem(TREND_KEY, JSON.stringify({ ...j, em: Date.now() }));
+  } catch (e) { console.warn('trend', e); }
+  history.replaceState(null, '', location.pathname + location.search);
+})();
 const contaPronta = conta.iniciar();
-updUndo(); refresh(); restoreProject().then(() => contaPronta).then(abrirDoLink);
+updUndo(); refresh(); restoreProject().then(() => contaPronta).then(abrirDoLink).then(abrirTrend);
 
 // para testes
 
@@ -4138,6 +4151,35 @@ async function openGaleria() {
         try { await galeriaAbrir(el.dataset.gl); } catch (e) { toast(e.message, 4000); }
       });
     } catch (e) { $('#gl-lista', b).innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+  });
+}
+async function abrirTrend() {
+  let t = null; try { t = JSON.parse(localStorage.getItem(TREND_KEY) || 'null'); } catch {}
+  if (!t) return;
+  if (!t.audio || Date.now() - (t.em || 0) > 2 * 86400000) { localStorage.removeItem(TREND_KEY); return; }
+  if (S.clips.length) { await newProject(); if (S.clips.length) return; }   // cancelou: o pedido continua guardado
+  localStorage.removeItem(TREND_KEY);
+  toast('Baixando o áudio da trend…', 60000);
+  let file;
+  try {
+    const r = await fetch(t.audio); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    file = new File([blob], (t.nome || 'audio-trend').replace(/[\\/:*?"<>|]/g, '') + '.m4a', { type: blob.type || 'audio/mp4' });
+  } catch (e) { return toast('Não consegui baixar o áudio da trend. Volte ao radar e clique em "Usar no Meu Editor" de novo.', 6000); }
+  await addAudioFromFile(file, t.nome || 'Áudio da trend');
+  const tr = t.trend || {};
+  const rede = t.rede === 'tiktok' ? 'TikTok' : 'Instagram';
+  const passos = (tr.roteiro || tr.como_fazer || []).map((x) => `<li>${esc(x)}</li>`).join('');
+  openSheet('trend', tr.titulo ? 'Trend: ' + tr.titulo : 'Áudio em alta', `
+    <p class="note"><b>${esc(t.nome || 'Áudio')}</b>${t.artista ? ' · ' + esc(t.artista) : ''} já está na trilha de áudio.</p>
+    ${tr.ideia ? `<p class="note">${esc(tr.ideia)}</p>` : ''}
+    ${passos ? `<div class="sec">Como gravar</div><ol class="note" style="padding-left:18px;margin:0">${passos}</ol>` : ''}
+    ${tr.texto_tela ? `<div class="sec">Texto na tela</div><p class="note">“${esc(tr.texto_tela)}” <button class="mini" id="tr-copiar">Copiar</button></p>` : ''}
+    <button class="btn primary" id="tr-takes">${inlineIc('plus')} Adicionar meus takes</button>
+    ${/^https:\/\//.test(t.link || '') ? `<a class="btn" href="${esc(t.link)}" target="_blank" rel="noopener">Ver como o pessoal está usando no ${rede}</a>` : ''}
+    <p class="note">Dica: para entrar na trend e ganhar o alcance dela, ao publicar escolha esse mesmo áudio dentro do ${rede} (e zere o som original do vídeo).</p>`, (b) => {
+    $('#tr-takes', b).onclick = () => { closeSheet(); $('#file-video').click(); };
+    const cp = $('#tr-copiar', b); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(tr.texto_tela); toast('Texto copiado', 1500); } catch { toast('Não deu para copiar', 2000); } };
   });
 }
 async function abrirDoLink() {
