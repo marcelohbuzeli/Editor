@@ -2,7 +2,7 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=39';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=40';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
@@ -464,6 +464,8 @@ function render(ctx, W, H, t, st, pre = false) {
   if (pre && st && !E.playing && !E.exporting && lastBase.cv && lastBase.clipId === st.r.clip.id) { renderFrame(ctx, W, H, t, st.r, lastBase.cv, pre); return true; }
   return false; // mantém o último quadro enquanto carrega
 }
+// há um texto de modelo (lettering) na tela neste instante? Aí a legenda sai: uma ideia por vez.
+const letteringAt = (t) => S.layers.some((L) => L.kind === 'text' && L.layout && t >= L.start && t < L.start + L.out - L.in);
 let stillPreview = false; // prévia parada: textos de modelo aparecem completos para editar
 function renderFrame(ctx, W, H, t, r, v, pre = false) {
   stillPreview = pre && !E.playing;
@@ -473,7 +475,7 @@ function renderFrame(ctx, W, H, t, r, v, pre = false) {
   // camadas de ajuste: acima do vídeo e das camadas, abaixo da legenda
   for (const L of S.layers) if (L.kind === 'adjust' && t >= L.start && t < L.start + L.out - L.in && hasColor(L.color)) colorPass(ctx, W, H, ctx.canvas, 0, 0, W, H, L.color);
   const cap = captionAt(t, r);
-  if (cap && cap.text.trim()) drawCaption(ctx, W, H, cap.text, cap, srcAt(r, t));
+  if (cap && cap.text.trim() && !(S.cap.solo !== false && letteringAt(t))) drawCaption(ctx, W, H, cap.text, cap, srcAt(r, t));
   overlays(ctx, W, H, t);
 }
 // o clipe (vídeo ou foto) com keyframes, zoom e cor, sem camadas nem legenda
@@ -1950,7 +1952,7 @@ function drawTextLayer(ctx, W, H, L, t, pre) {
   const sc = kfVal(L, 'scale', s, L.scale ?? 1), lx = kfVal(L, 'x', s, L.x ?? 0.5) * W, ly = kfVal(L, 'y', s, L.y ?? 0.5) * H;
   const rot = kfVal(L, 'rot', s, L.rot ?? 0), op = clamp(kfVal(L, 'op', s, L.op ?? 1), 0, 1);
   ctx.save(); ctx.translate(lx, ly); if (rot) ctx.rotate(rot * Math.PI / 180); if (sc !== 1) ctx.scale(sc, sc);
-  const tpl = L.layout && capTplOf({ tpl: L.tpl, tcolor: L.tcolor, tacc: L.tacc });
+  const tpl0 = L.layout && capTplOf({ tpl: L.tpl, tcolor: L.tcolor, tacc: L.tacc }), tpl = tpl0 && { ...tpl0, lf: L.tlh ?? 1, tls: L.tls || 0 };
   if (tpl) {
     // texto de modelo: layout pronto com as fontes, cores e animação do modelo
     const len = L.out - L.in, lt = stillPreview ? Math.max(t - L.start, 2) : t - L.start, B = (L.size || 80) * Math.min(W, H) / 1080;
@@ -2152,7 +2154,9 @@ function openTplTextSheet(L, T, fresh) {
     <div class="sec">Layout</div>
     <div class="tpl-grid">${LAYOUTS.map((l) => `<button class="tpl-card ${L.layout === l.id ? 'on' : ''}" data-ll="${l.id}"><canvas data-prev-lay="${l.id}" data-tplid="${L.tpl}"></canvas><span>${l.name}</span></button>`).join('')}</div>
     ${tplById(L.tpl) ? capTplColorsHTML(L, tplById(L.tpl), 'l') : ''}
-    ${rangeRow('ts', 'Tamanho', 24, 240, 1, L.size, (v) => v, 80)}
+    ${rangeRow('ts', 'Tamanho', 24, 240, 1, L.size, (v) => v, 110)}
+    ${rangeRow('tlh', 'Espaço entre linhas', 40, 160, 1, Math.round((L.tlh ?? 1) * 100), pctf, 100)}
+    ${rangeRow('tls', 'Espaço entre letras', -20, 40, 1, L.tls || 0, (v) => v, 0)}
     ${rangeRow('lx', 'Horizontal', 0, 100, 1, Math.round(kfGet(T, 'x') * 100), pctf)}
     ${rangeRow('ly', 'Vertical', 0, 100, 1, Math.round(kfGet(T, 'y') * 100), pctf, 40)}
     ${rangeRow('ld', 'Duração', 0.5, 60, 0.1, L.out - L.in, sec)}
@@ -2172,6 +2176,7 @@ function openTplTextSheet(L, T, fresh) {
     bindTplColors(b, L, 'l', renderTimeline);
     bindRanges(b, {
       ts: { set: (v) => (L.size = v), fmt: (v) => v },
+      tlh: { set: (v) => (L.tlh = v / 100), fmt: pctf }, tls: { set: (v) => (L.tls = v), fmt: (v) => v },
       lx: { set: (v) => kfPut(T, 'x', v / 100), fmt: pctf, after: renderTimeline }, ly: { set: (v) => kfPut(T, 'y', v / 100), fmt: pctf, after: renderTimeline },
       ld: { set: (v) => (L.out = L.in + v), fmt: sec, after: renderTimeline },
     });
@@ -2857,12 +2862,13 @@ function capStyleHTML() {
     <div class="chips">${COLORS.map((x) => `<button class="sw ${c.color.toUpperCase() === x ? 'on' : ''}" data-color="${x}" style="background:${x}" aria-label="Cor ${x}"></button>`).join('')}<input type="color" id="cap-color" value="${c.color}" aria-label="Outra cor"></div>`}
     ${rangeRow('size', 'Tamanho', 24, 160, 1, c.size, (v) => v)}
     ${rangeRow('cls', 'Espaço entre letras', -10, 60, 1, c.ls || 0, (v) => v, 0)}
-    ${rangeRow('clh', 'Espaço entre linhas', 0.9, 2.4, 0.05, c.lh || 1.2, (v) => (+v).toFixed(2), 1.2)}
+    ${rangeRow('clh', 'Espaço entre linhas', 0.6, 2.4, 0.05, c.lh || 1.2, (v) => (+v).toFixed(2), 1.2)}
     ${rangeRow('y', 'Posição', 8, 92, 1, Math.round(c.y * 100), pctf)}
     <div class="sec">Sombra</div>
     ${rangeRow('shadow', 'Intensidade', 0, 100, 1, c.shadow, pctf)}
     ${rangeRow('blur', 'Desfoque', 0, 40, 1, c.blur, (v) => v)}
     <div class="row"><label>Maiúsculas</label><span class="spacer"></span><input type="checkbox" class="tg" id="cap-upper" ${c.upper ? 'checked' : ''}></div>
+    <div class="row"><label>Esconder a legenda durante o lettering</label><span class="spacer"></span><input type="checkbox" class="tg" id="cap-solo" ${c.solo !== false ? 'checked' : ''}></div>
     <p class="note">O estilo fica salvo como padrão para os próximos vídeos.</p>`;
 }
 // Cor do texto / Cor do destaque de um modelo. p = prefixo ('' legenda, 'l' texto de modelo).
@@ -2909,6 +2915,7 @@ function bindCapStyle(b) {
   if (cact) cact.addEventListener('change', (e) => { commit(); c.noColor = !e.target.checked; savePrefs(); draw(); });
   paintPreviews(b);
   $('#cap-upper', b).addEventListener('change', (e) => { commit(); c.upper = e.target.checked; draw(); });
+  $('#cap-solo', b).addEventListener('change', (e) => { commit(); c.solo = e.target.checked; savePrefs(); draw(); });
   bindRanges(b, {
     size: { set: (v) => (c.size = v), fmt: (v) => v },
     cls: { set: (v) => (c.ls = v), fmt: (v) => v },
@@ -4338,20 +4345,29 @@ async function openConfig() {
 const IA_OBJ = { reels: [['venda', 'Venda'], ['crescimento', 'Crescimento'], ['seguidores', 'Seguidores'], ['autoridade', 'Autoridade']],
   anuncio: [['venda', 'Venda'], ['alcance', 'Alcance'], ['leads', 'Leads'], ['trafego', 'Tráfego']] };
 const IA_DUR = [15, 30, 45, 60, 90, 0];
-let iaRef = null;   // { nome, b64 } referência visual (só um JPEG pequeno sai do aparelho)
+// animações de entrada/saída que combinam com lettering (a IA escolhe só entre estas; sem escolha, entra a primeira)
+const IA_ENTRA = ['enter/blur-in', 'enter/fade-up', 'enter/scale-in', 'enter/depth-zoom', 'enter/elastic-rise', 'enter/expand-snap', 'enter/tilt-in-spring', 'enter/lean-in-spring', 'enter/extend-x-snap', 'enter/slide-bounce', 'enter/flip-up-spring', 'enter/extend-y-scatter'];
+const IA_SAI = ['exit/fade-down', 'exit/mist-out', 'exit/scale-out', 'exit/collapse-snap', 'exit/flatten-y', 'exit/lean-out-snap', 'exit/flip-away', 'exit/rise-out-burst'];
+let iaRef = null;   // { nome, imgs: [b64...] } referência visual (só JPEGs pequenos saem do aparelho; de um vídeo, 4 quadros)
 function iaForm() { const f = prefs.iaForm || {}; return { formato: f.formato || 'reels', objetivo: f.objetivo || 'venda', ideia: f.ideia || '', roteiro: f.roteiro || '', motion: f.motion ?? true, duracao: f.duracao ?? 30 }; }
 function jpegPequeno(src, w0, h0) {
-  const k = Math.min(1, 768 / Math.max(w0, h0)); const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  const k = Math.min(1, (lerReferencia.lado || 768) / Math.max(w0, h0)); const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.75).split(',')[1];
 }
 async function lerReferencia(f) {
   const url = URL.createObjectURL(f);
   try {
-    if (f.type.startsWith('image/')) { const img = new Image(); img.src = url; await img.decode(); return jpegPequeno(img, img.naturalWidth, img.naturalHeight); }
+    lerReferencia.lado = 768;
+    if (f.type.startsWith('image/')) { const img = new Image(); img.src = url; await img.decode(); return [jpegPequeno(img, img.naturalWidth, img.naturalHeight)]; }
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
     await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('não consegui ler este vídeo')); });
-    v.currentTime = Math.min(1.5, (v.duration || 2) / 3); await new Promise((res) => { v.onseeked = res; setTimeout(res, 3000); });
-    return jpegPequeno(v, v.videoWidth, v.videoHeight);
+    // vídeo: 4 quadros espalhados (a IA vê o estilo da legenda, do lettering e o ritmo, não só um instante)
+    lerReferencia.lado = 512; const out = [], dur = v.duration || 4;
+    for (const p of [0.12, 0.37, 0.62, 0.87]) {
+      v.currentTime = Math.min(dur - 0.05, dur * p); await new Promise((res) => { v.onseeked = res; setTimeout(res, 3000); });
+      out.push(jpegPequeno(v, v.videoWidth, v.videoHeight));
+    }
+    return out;
   } finally { URL.revokeObjectURL(url); }
 }
 const semTranscricao = () => [...new Set(S.clips.map((c) => c.mediaId))].filter((m) => !(S.words[m] || []).length);
@@ -4369,7 +4385,7 @@ async function openIA() {
     <div class="sec">Ideia do vídeo</div><textarea class="tx-in" id="ia-ideia" rows="2" placeholder="Ex.: mostrar 3 erros de quem começa a treinar">${esc(F.ideia)}</textarea>
     <div class="sec">Roteiro (opcional)</div><textarea class="tx-in" id="ia-rot" rows="3" placeholder="Cole o roteiro para a IA seguir a ordem e cortar o que estiver fora">${esc(F.roteiro)}</textarea>
     <div class="sec">Referência (opcional)</div>
-    <div class="chips"><button class="chip" id="ia-ref-b">${inlineIc('plus', 12)} Imagem ou vídeo</button><span class="note" id="ia-ref-n">${iaRef ? esc(iaRef.nome) : 'Só um quadro pequeno é enviado.'}</span>${iaRef ? '<button class="chip" id="ia-ref-x">Tirar</button>' : ''}</div>
+    <div class="chips"><button class="chip" id="ia-ref-b">${inlineIc('plus', 12)} Imagem ou vídeo</button><span class="note" id="ia-ref-n">${iaRef ? esc(iaRef.nome) + (iaRef.imgs?.length > 1 ? ` (${iaRef.imgs.length} quadros)` : '') : 'A IA copia o estilo: legenda, lettering e ritmo.'}</span>${iaRef ? '<button class="chip" id="ia-ref-x">Tirar</button>' : ''}</div>
     <input type="file" id="ia-ref-f" accept="image/*,video/*" hidden>
     <div class="row"><label>Motion (textos animados)</label><span class="spacer"></span><input type="checkbox" class="tg" id="ia-motion" ${F.motion ? 'checked' : ''}></div>
     <div class="sec">Duração alvo</div>
@@ -4392,7 +4408,7 @@ async function openIA() {
     const rx = $('#ia-ref-x', b); if (rx) rx.onclick = () => { iaRef = null; openIA(); };
     $('#ia-ref-f', b).onchange = async (e) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-      try { iaRef = { nome: f.name, b64: await lerReferencia(f) }; openIA(); } catch (er) { toast(er.message, 3000); }
+      try { iaRef = { nome: f.name, imgs: await lerReferencia(f) }; openIA(); } catch (er) { toast(er.message, 3000); }
     };
     // estado da IA (sem chave = "IA em configuração") e créditos
     const est = $('#ia-estado', b), btn = $('#ia-ir', b);
@@ -4431,9 +4447,9 @@ async function pedirReceita(F) {
     opcoes: {
       modelos_legenda: [...TEMPLATES.map((t) => t.id), 'simples'], fontes: FONTS.map((f) => f.id),
       sons: (sfxIndex || []).map((x) => x.name),
-      animacoes_entrada: presetsOf('enter').slice(0, 16).map((p) => p.n), animacoes_saida: presetsOf('exit').slice(0, 10).map((p) => p.n),
+      animacoes_entrada: IA_ENTRA.filter(presetByName), animacoes_saida: IA_SAI.filter(presetByName),
     },
-    referencia_imagem: iaRef?.b64 || null,
+    referencia_imagens: iaRef?.imgs || null,
   };
   return (await sbReq('/functions/v1/editar-ia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })).json();
 }
@@ -4490,13 +4506,17 @@ async function aplicarReceita(r, F = {}) {
   for (const x of (r.sons || []).slice(0, 20)) { const t = tl(x.palavra); if (t != null) { try { if (await addSfxEm(x.som, t)) sons++; } catch {} } }
   // textos / motion
   let textos = 0;
-  if (F.motion !== false) for (const x of (r.textos || []).slice(0, 12)) {
-    const t = tl(x.palavra); if (t == null || !String(x.texto || '').trim()) continue;
-    A.titulo(String(x.texto).slice(0, 60), +t.toFixed(2), clamp(+x.duracao || 2.2, 0.8, 5), { layout: LAYOUTS.some((l) => l.id === x.layout) ? x.layout : 'mix', tcolor: S.cap.tcolor || null, tacc: S.cap.tacc || null, font: fonteTit || S.cap.font });
+  // lettering: um de cada vez, do início ao fim da frase falada (a legenda some enquanto ele aparece)
+  let livre = 0;
+  if (F.motion !== false) for (const x of [...(r.textos || [])].sort((a, b) => a.palavra - b.palavra).slice(0, 16)) {
+    const t = tl(x.palavra); if (t == null || !String(x.texto || '').trim() || t < livre) continue;
+    const fimP = ok(x.palavra_fim) && x.palavra_fim >= x.palavra ? x.palavra_fim : null, tf = fimP != null ? tl(fimP) : null;
+    const fala = tf != null && tf > t ? tf - t + 0.45 : +x.duracao || 2.2, dur = clamp(fala, 1.2, 5);
+    const y = { alto: 0.32, meio: 0.45, baixo: 0.62 }[x.posicao] ?? 0.45;
+    A.titulo(String(x.texto).slice(0, 70), +t.toFixed(2), dur, { layout: LAYOUTS.some((l) => l.id === x.layout) ? x.layout : 'mix', y, size: 100, tcolor: S.cap.tcolor || null, tacc: S.cap.tacc || null, font: fonteTit || S.cap.font });
     const Ly = S.layers[S.layers.length - 1];
-    const an = { in: presetByName(x.animacao_entrada) ? x.animacao_entrada : null, out: presetByName(x.animacao_saida) ? x.animacao_saida : null };
-    if (an.in || an.out) Ly.anim = an;
-    textos++;
+    Ly.anim = { in: presetByName(x.animacao_entrada) ? x.animacao_entrada : IA_ENTRA[0], out: presetByName(x.animacao_saida) ? x.animacao_saida : IA_SAI[0] };
+    livre = t + dur + 0.4; textos++;
   }
   A.aplicar(); savePrefs();
   const dur = total();

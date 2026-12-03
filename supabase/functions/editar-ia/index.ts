@@ -39,7 +39,8 @@ const RECEITA = obj({
   transicoes: arr(obj({ palavra: int, tipo: { type: "string", enum: ["none", "flash", "burn"] } })),
   sons: arr(obj({ palavra: int, som: str })),                        // efeito sonoro no início dessa palavra
   textos: arr(obj({                                                  // textos / motion por cima do vídeo
-    texto: str, palavra: int, duracao: num,
+    texto: str, palavra: int, palavra_fim: int, duracao: num,
+    posicao: { type: "string", enum: ["alto", "meio", "baixo"] },
     layout: { type: "string", enum: ["script", "par", "revista", "assinatura", "bloco", "mix", "etiqueta", "eco", "espacado"] },
     animacao_entrada: str, animacao_saida: str,
   })),
@@ -70,8 +71,8 @@ Como montar a receita:
    - simples: só texto.
    Se o kit tiver uma fonte de título serifada, prefira um modelo serifado; Poppins/Montserrat no kit: elegante ou impacto.
    Use as cores do kit quando existirem (cor em #RRGGBB).
-4. destaques: até 1 palavra-chave a cada ~5 s (números, promessas, dores, a palavra do benefício).
-5. combinacoes: 1 a 3 frases de efeito, só nos modelos com manuscrito (elegante, oldmoney, seasons, bodoni, classico,
+4. destaques: até 1 palavra-chave a cada ~6 s (números, promessas, dores, a palavra do benefício), fora dos trechos com lettering.
+5. combinacoes: 0 a 2 frases de efeito (0 se houver lettering a menos de 3 s delas), só nos modelos com manuscrito (elegante, oldmoney, seasons, bodoni, classico,
    perandory, safira); nunca em impacto, editorial ou simples. "grande" e "manuscrito" são duas partes
    DIFERENTES e consecutivas da mesma frase falada (ex.: grande "profissão", manuscrito "mais vida").
    Copie as palavras exatamente como estão na transcrição.
@@ -81,18 +82,35 @@ Como montar a receita:
    transicoes: casos pontuais (mudança de assunto). Use [] se não houver.
 8. sons: poucos e com propósito (whoosh em texto que entra, "Dinheiro" em preço, "Hit" em revelação). Use só nomes
    da lista de sons recebida. Máximo 1 a cada 4 s.
-9. textos: só se o usuário pediu motion. Frases curtas (2–5 palavras) que REFORÇAM a fala (gancho no início, número,
-   CTA no fim). palavra = índice onde o texto entra; duracao 1.5–3 s. Animações: só nomes da lista recebida, ou "".
-   O texto usa o mesmo modelo da legenda. Cada linha (separada por \n) vira uma parte do layout:
-   - script (Capa): 1ª linha em manuscrito, o resto no título. Ex.: "sua\nmelhor versão";
-   - par: 1ª linha título, 2ª manuscrito, 3ª apoio pequeno. Ex.: "beleza\nnatural\nsem exageros";
-   - revista: 1ª linha apoio pequeno, o resto no título. Ex.: "guia completo\no segredo da *pele*";
-   - assinatura: 1ª linha em manuscrito grande, as outras em apoio pequeno. Ex.: "Elegância\nem cada detalhe";
-   - bloco: todas as linhas no título; - mix: frase com o destaque em itálica; - etiqueta: 1ª linha na etiqueta;
-   - eco: título curto repetido em contorno; - espacado: frase curta, pequena e espaçada.
-   *asteriscos* marcam a palavra de destaque. Nos modelos com manuscrito prefira script, par, revista e assinatura;
-   em impacto, bloco, etiqueta e mix. Varie o layout ao longo do vídeo.
-   Sem motion pedido: textos = [].
+9. textos (o LETTERING animado): obrigatório quando o formulário tem motion = true; sem motion, textos = [].
+   REGRA DE OURO: uma ideia por vez na tela. Enquanto um lettering aparece, a legenda SOME sozinha (o app esconde),
+   então o lettering SUBSTITUI a legenda naquele trecho: escreva nele a ideia da frase falada, curta.
+   - Quantidade: 1 lettering a cada 5 a 8 s do vídeo final (mínimo 3 num vídeo de 20 s ou mais). Gancho nos 2 s
+     iniciais, os pontos altos (número, promessa, virada, revelação) e o CTA no fim. Nunca dois ao mesmo tempo.
+   - palavra = índice da 1ª palavra da frase; palavra_fim = índice da última palavra da MESMA frase (o lettering fica
+     na tela exatamente enquanto ela é falada). 2 a 9 palavras faladas por lettering. duracao: estimativa em s.
+   - texto: 2 a 6 palavras, pode resumir a fala, sem pontuação final. Use as linhas (\\n) do layout escolhido:
+     - script (Capa): 1ª linha em manuscrito, o resto no título. Ex.: "sua\\nmelhor versão";
+     - par: 1ª linha título, 2ª manuscrito, 3ª apoio pequeno. Ex.: "beleza\\nnatural\\nsem exageros";
+     - revista: 1ª linha apoio pequeno, o resto no título. Ex.: "guia completo\\no segredo da *pele*";
+     - assinatura: 1ª linha em manuscrito grande, as outras em apoio pequeno. Ex.: "Elegância\\nem cada detalhe";
+     - bloco: todas as linhas no título; mix: frase com o destaque em itálica; etiqueta: 1ª linha na etiqueta;
+     - eco: 1 palavra forte repetida em contorno; espacado: frase curta, pequena e espaçada.
+     *asteriscos* marcam a palavra de destaque. O lettering usa o mesmo modelo (par de fontes) da legenda.
+     Modelos com manuscrito: prefira script, par, revista e assinatura. Impacto: bloco, etiqueta, eco, mix.
+     Editorial: revista, mix, bloco. Varie o layout: nunca o mesmo duas vezes seguidas.
+   - posicao: "meio" na maioria; "alto" se o rosto ocupa a parte de baixo; "baixo" só se a referência fizer assim.
+   - animacao_entrada e animacao_saida: SEMPRE preencha, só com nomes da lista recebida. Entrada rápida e limpa
+     (blur-in, fade-up, scale-in) em modelos elegantes; com mola (elastic-rise, expand-snap, slide-bounce) em impacto.
+   - sons: um whoosh/swoosh curto na entrada de cada lettering, se houver na lista.
+REFERÊNCIA (quando vierem imagens): são quadros de um vídeo ou uma imagem que o usuário quer COPIAR. Antes de tudo,
+   leia nelas e imite: (a) se há legenda corrida e onde fica (alto/meio/baixo), tamanho, caixa alta ou não;
+   (b) o estilo das letras: serifada, manuscrito, bold condensada, fina; escolha o modelo mais parecido;
+   (c) as cores do texto e do destaque (copie em #RRGGBB, elas valem mais que o kit);
+   (d) se o vídeo usa lettering grande no meio da tela, com que frequência e quantas linhas;
+   (e) o ritmo: cortes secos, zoom, transições. Se a referência só tem lettering e quase nenhuma legenda, use
+   modelo "simples" com destaques = [] e combinacoes = [] e deixe o lettering carregar o vídeo.
+   No resumo, diga em 1 frase o que você copiou da referência.
 10. Objetivo:
    - Reels venda: gancho de dor/desejo nos 2 s iniciais, prova, CTA claro no fim.
    - Reels crescimento / seguidores: gancho forte, ritmo rápido, CTA de seguir/compartilhar.
@@ -132,16 +150,17 @@ Deno.serve(async (req) => {
 
   // ---------- pedido para o Claude ----------
   const conteudo: any[] = [];
-  const img = pedido.referencia_imagem;   // JPEG pequeno (base64) de uma imagem ou quadro de vídeo de referência
-  if (typeof img === "string" && img.length < 1_500_000) {
-    conteudo.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } });
-  }
+  // referência: até 4 JPEGs pequenos (base64) de uma imagem ou de quadros espalhados de um vídeo
+  const refs = (Array.isArray(pedido.referencia_imagens) ? pedido.referencia_imagens : [pedido.referencia_imagem])
+    .filter((x: unknown) => typeof x === "string" && x.length < 1_500_000).slice(0, 4) as string[];
+  for (const data of refs) conteudo.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+  const img = refs.length;
   conteudo.push({ type: "text", text: [
     "FORMULÁRIO:\n" + JSON.stringify(pedido.formulario ?? {}, null, 1),
     "KIT DA MARCA:\n" + JSON.stringify(pedido.kit ?? {}, null, 1),
     "OPÇÕES DO APP:\n" + JSON.stringify(pedido.opcoes ?? {}),
     `VÍDEO: ${pedido.duracao_bruta ?? "?"} s de material bruto.`,
-    img ? "A imagem acima é a REFERÊNCIA de estilo que o usuário enviou." : "",
+    img ? (img > 1 ? `As ${img} imagens acima são quadros, em ordem, do vídeo de REFERÊNCIA que o usuário quer copiar.` : "A imagem acima é a REFERÊNCIA de estilo que o usuário quer copiar.") : "",
     "TRANSCRIÇÃO (índice|palavra|início s|arquivo):\n" + pedido.transcricao,
   ].filter(Boolean).join("\n\n") });
 

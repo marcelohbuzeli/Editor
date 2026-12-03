@@ -28,35 +28,35 @@ export const TEMPLATES = [
   {
     id: 'impacto', name: 'Impacto', desc: 'Bold condensada com marca-texto',
     base: { font: F.poppins, weight: 700, color: '#FFFFFF', active: '#D7FF3A' },
-    disp: { font: F.anton, weight: 400, upper: true, scale: 1.0, ls: 0, lh: 1.08 },
+    disp: { font: F.anton, weight: 400, upper: true, scale: 1.0, ls: 0, lh: 1.0 },
     scr: SERIF_IT, serif: SERIF_IT, sans: { font: F.poppins, weight: 600 },
     accent: '#D7FF3A', ink: '#101010', paper: '#FFFFFF', combo: 'box',
   },
   {
     id: 'elegante', name: 'Elegante', desc: 'Poppins limpa + manuscrito clássico',
     base: { font: F.poppins, weight: 600, color: '#FFFFFF', active: '#F1D3B0' },
-    disp: { font: F.poppins, weight: 600, scale: 0.86, ls: -0.05, lh: 0.98 },
+    disp: { font: F.poppins, weight: 600, scale: 0.86, ls: -0.05, lh: 0.9 },
     scr: SCR, serif: SERIF_IT, alt: { ...SERIF_IT, scale: 1.2 }, sans: { font: F.poppins, weight: 500 },
     accent: '#F1D3B0', ink: '#3A1119', paper: '#FFFFFF', combo: 'script',
   },
   {
     id: 'editorial', name: 'Editorial', desc: 'Serifa de revista com itálica',
     base: { font: F.inter, weight: 600, color: '#FFFFFF', active: '#FF6A3D' },
-    disp: { font: F.serif, weight: 400, scale: 1.16, ls: -0.03, lh: 0.9 },
+    disp: { font: F.serif, weight: 400, scale: 1.16, ls: -0.03, lh: 0.84 },
     scr: SERIF_IT, serif: SERIF_IT, alt: SERIF_IT, sans: { font: F.inter, weight: 500 },
     accent: '#FF6A3D', ink: '#FFFFFF', paper: '#FFFFFF', combo: 'serif',
   },
   {
     id: 'oldmoney', name: 'Old Money', desc: 'Times bold justa + manuscrito clássico',
     base: { font: F.source, weight: 600, color: '#FFFFFF', active: '#EBD9BC' },
-    disp: { font: F.times, weight: 700, scale: 1.08, ls: -0.07, lh: 0.88 },
+    disp: { font: F.times, weight: 700, scale: 1.08, ls: -0.07, lh: 0.82 },
     scr: SCR, serif: { font: F.times, weight: 400, italic: true, ls: -0.04 }, alt: { font: F.times, weight: 400, italic: true, ls: -0.05 }, sans: { font: F.source, weight: 500 },
     accent: '#EBD9BC', ink: '#1D1712', paper: '#FFFFFF', combo: 'script',
   },
   {
     id: 'seasons', name: 'Seasons', desc: 'Playfair leve + Playfair itálica',
     base: { font: F.mont, weight: 600, color: '#FFFFFF', active: '#F3DCC9' },
-    disp: { font: F.playfair, weight: 400, scale: 1.0, ls: -0.04, lh: 0.92 },
+    disp: { font: F.playfair, weight: 400, scale: 1.0, ls: -0.04, lh: 0.86 },
     scr: { font: F.playfair, weight: 400, italic: true, ls: -0.035 }, serif: { font: F.playfair, weight: 400, italic: true, ls: -0.03 },
     alt: { font: F.playfair, weight: 400, italic: true, ls: -0.035 }, sans: { font: F.mont, weight: 500 },
     accent: '#F3DCC9', ink: '#2A1B14', paper: '#FFFFFF', combo: 'script',
@@ -64,28 +64,28 @@ export const TEMPLATES = [
   {
     id: 'bodoni', name: 'Bodoni', desc: 'Bodoni itálica + Didact Gothic',
     base: { font: F.didact, weight: 400, color: '#FFFFFF', active: '#E9DFD0' },
-    disp: { font: F.bodoni, weight: 500, italic: true, scale: 1.0, ls: -0.04, lh: 0.92 },
+    disp: { font: F.bodoni, weight: 500, italic: true, scale: 1.0, ls: -0.04, lh: 0.86 },
     scr: SCR, serif: { font: F.bodoni, weight: 500, italic: true, ls: -0.03 }, alt: { font: F.bodoni, weight: 500, ls: -0.04 }, sans: { font: F.didact, weight: 400, only: true },
     accent: '#E9DFD0', ink: '#1B1B1B', paper: '#FFFFFF', combo: 'script',
   },
   {
     id: 'classico', name: 'Clássico', desc: 'Playfair versalete + Baskerville itálica',
     base: { font: F.source, weight: 600, color: '#FFFFFF', active: '#E6D3A8' },
-    disp: { font: F.playfairSC, weight: 400, upper: true, scale: 0.86, ls: -0.035, lh: 0.98 },
+    disp: { font: F.playfairSC, weight: 400, upper: true, scale: 0.86, ls: -0.035, lh: 0.9 },
     scr: { font: F.baskerville, weight: 400, italic: true, ls: -0.03 }, serif: { font: F.baskerville, weight: 400, italic: true, ls: -0.03 }, alt: { font: F.baskerville, weight: 400, italic: true, ls: -0.04, scale: 0.98 }, sans: { font: F.source, weight: 500 },
     accent: '#E6D3A8', ink: '#221B10', paper: '#FFFFFF', combo: 'script',
   },
   {
     id: 'perandory', name: 'Perandory', desc: 'Serifa alta em caixa-alta + manuscrito',
     base: { font: F.mont, weight: 600, color: '#FFFFFF', active: '#E8CFC4' },
-    disp: { font: F.serif, weight: 400, upper: true, scale: 1.2, ls: -0.045, lh: 0.9 },
+    disp: { font: F.serif, weight: 400, upper: true, scale: 1.2, ls: -0.045, lh: 0.84 },
     scr: SCR2, serif: SERIF_IT, alt: { ...SERIF_IT, scale: 1.08 }, sans: { font: F.mont, weight: 500 },
     accent: '#E8CFC4', ink: '#2B1712', paper: '#FFFFFF', combo: 'script',
   },
   {
     id: 'safira', name: 'Safira', desc: 'Fina e leve + Josefin Sans',
     base: { font: F.josefin, weight: 600, color: '#FFFFFF', active: '#D5DEEA' },
-    disp: { font: F.italiana, weight: 400, upper: true, scale: 1.05, ls: -0.02, lh: 0.92 },
+    disp: { font: F.italiana, weight: 400, upper: true, scale: 1.05, ls: -0.02, lh: 0.86 },
     scr: SCR, serif: SERIF_IT, alt: { ...SERIF_IT, scale: 1.05 }, sans: { font: F.josefin, weight: 600 },
     accent: '#D5DEEA', ink: '#141C28', paper: '#FFFFFF', combo: 'script',
   },
@@ -279,14 +279,14 @@ function capTpl(ctx, W, tpl, toks, times, s, fs, upper, anim) {
     if (big >= minBig) break;
   }
   setF(ctx, d, big);
-  const inks = bl.map((ln) => ink(ctx, ln)), bws = inks.map((m) => m.w), bigF = Math.max(1, LF * 0.9 + 0.1);
+  const inks = bl.map((ln) => ink(ctx, ln)), bws = inks.map((m) => m.w), bigF = LF;
   // linhas de base do destaque: distância da fonte, ou a que a tinta pedir (acento em cima de descendente)
   const base = [0]; let bigH;
   if (box) {
     const lineH = (big * 1.02 + Math.abs(Math.sin(BOX_ROT)) * (Math.max(...bws) + big * 0.32) + big * 0.14) * bigF;
     bigH = lineH * bl.length; bl.forEach((_, i) => { base[i] = lineH * (i + 0.5); });
   } else {
-    for (let i = 1; i < bl.length; i++) base[i] = base[i - 1] + Math.max(d.lh * big, inks[i - 1].d + inks[i].a + big * 0.03) * bigF;
+    for (let i = 1; i < bl.length; i++) base[i] = base[i - 1] + Math.max(d.lh * big, inks[i - 1].d + inks[i].a - big * 0.02) * bigF;
     bigH = inks[0].a + base[bl.length - 1] + inks[bl.length - 1].d; base.forEach((b, i) => { base[i] = b + inks[0].a; });
   }
   // contraste: faixa própria logo abaixo do destaque, na altura exata da tinta
@@ -296,7 +296,7 @@ function capTpl(ctx, W, tpl, toks, times, s, fs, upper, anim) {
   const wPre = pre.length ? wrapToks(ctx, pre, upper, maxW) : null, wPost = post.length ? wrapToks(ctx, post, upper, maxW) : null;
   const lineS = small * 1.2 * LF, rows = [];
   if (wPre) rows.push({ k: 'pre', h: lineS * wPre.lines.length, g: small * 0.34 * LF });
-  rows.push({ k: 'big', h: bigH, g: scTxt ? big * 0.07 * LF : small * 0.44 * LF });
+  rows.push({ k: 'big', h: bigH, g: scTxt ? big * 0.04 * LF : small * 0.34 * LF });
   if (scTxt) rows.push({ k: 'sc', h: sk.a + sk.d, g: small * 0.44 * LF });
   if (wPost) rows.push({ k: 'post', h: lineS * wPost.lines.length, g: 0 });
   const totalH = rows.reduce((a, r, i) => a + r.h + (i < rows.length - 1 ? r.g : 0), 0);
@@ -393,8 +393,8 @@ function drawCapRun(ctx, W, tpl, toks, times, s, fs, upper, anim) {
 export function drawLayout(ctx, tpl, layoutId, text, lt, B, maxW = 1e5) {
   const lines = parseLines(text);
   if (!lines.length) return { w: B, h: B };
-  ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; LS = 0;
-  try { return (DRAW[layoutId] || DRAW.bloco)(ctx, tpl, lines, lt, B, maxW); } finally { CUR = 0; ctx.restore(); }
+  ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; LS = (tpl.tls || 0) * B / 80;
+  try { return (DRAW[layoutId] || DRAW.bloco)(ctx, tpl, lines, lt, B, maxW); } finally { CUR = 0; LS = 0; ctx.restore(); }
 }
 const lineStr = (ln, u) => up(ln.map((t) => t.t).join(' '), u);
 
@@ -478,14 +478,14 @@ function lockup(ctx, tpl, spec, lt, B, maxW, o = {}) {
   rows.forEach((r, i) => {
     const p = rows[i - 1]; if (!p) { r.y = 0; return; }
     const sm = (x) => x.k === 'small' || x.k === 'tag'; let adv;
-    if (r.k === 'disp' && p.k === 'disp') adv = Math.max(d.lh * px, p.d + r.a + px * (r.segs.some((g) => g.pad) || p.segs.some((g) => g.pad) ? 0.07 : d.upper ? 0.07 : 0.03));
-    else if (sm(p) && sm(r)) adv = Math.max(p.px, r.px) * 1.45;
-    else if (sm(r) || sm(p)) adv = p.d + r.a + B * 0.34;
+    if (r.k === 'disp' && p.k === 'disp') adv = Math.max(d.lh * px, p.d + r.a + px * (r.segs.some((g) => g.pad) || p.segs.some((g) => g.pad) ? 0.05 : d.upper ? 0.02 : -0.04));
+    else if (sm(p) && sm(r)) adv = Math.max(p.px, r.px) * 1.35;
+    else if (sm(r) || sm(p)) adv = p.d + r.a + B * 0.26;
     else if (r.k === 'scr' && p.k === 'scr') adv = r.px * (r.f.script ? 0.92 : 1.02);
     // manuscrito entra de leve no título (só hastes e floreios), sem cobrir o corpo das letras
     else if (r.k === 'scr') adv = Math.max(p.d * 0.9 + r.xh + px * 0.07, p.d + r.a - px * (r.f.script ? (d.upper ? 0.07 : 0.13) : -0.05));
     else adv = Math.max(r.a + px * 0.08, p.d + r.a - px * (p.f.script ? 0.13 : -0.05));
-    r.y = p.y + adv;
+    r.y = p.y + adv * (tpl.lf || 1);
   });
   const last = rows[rows.length - 1], top = Math.min(...rows.map((r) => r.y - r.a)), bot = Math.max(...rows.map((r) => r.y + r.d)) + (o.line ? px * 0.24 : 0), off = -(top + bot) / 2;
   // 4) desenho
@@ -551,7 +551,7 @@ const DRAW = {
     const sp = sx * 0.25, rows = []; let cur = [], cw = 0;
     toks.forEach((t) => { const add = t.w + (cur.length ? sp : 0); if (cur.length && (t.br || cw + add > maxW)) { rows.push({ ts: cur, w: cw }); cur = []; cw = 0; } cw += t.w + (cur.length ? sp : 0); cur.push(t); });
     if (cur.length) rows.push({ ts: cur, w: cw });
-    rows.forEach((r, i) => { r.a = Math.max(...r.ts.map((t) => t.a)); r.d = Math.max(...r.ts.map((t) => t.d)); const p = rows[i - 1]; r.y = p ? p.y + Math.max(sx * 1.12, p.d + r.a + sx * 0.04) : r.a; });
+    rows.forEach((r, i) => { r.a = Math.max(...r.ts.map((t) => t.a)); r.d = Math.max(...r.ts.map((t) => t.d)); const p = rows[i - 1]; r.y = p ? p.y + Math.max(sx * 1.02, p.d + r.a - sx * 0.02) * (tpl.lf || 1) : r.a; });
     const H = rows[rows.length - 1].y + rows[rows.length - 1].d; let k = 0, mw = 0;
     for (const r of rows) {
       let x = -r.w / 2; mw = Math.max(mw, r.w);
@@ -572,7 +572,7 @@ const DRAW = {
     const d = tpl.disp, label = lines.map((ln) => lineStr(ln, d.upper)), hl = lines.map((ln) => ln.some((t) => t.hl));
     let px = B * 1.45 * d.scale; for (const s of label) px = Math.min(px, fitPx(ctx, d, px, s, maxW));
     setF(ctx, d, px); const n = label.length, m = label.map((s) => ink(ctx, s));
-    const a = Math.max(...m.map((x) => x.a)), dd = Math.max(...m.map((x) => x.d)), lh = Math.max(d.lh * px, a + dd + px * 0.04);
+    const a = Math.max(...m.map((x) => x.a)), dd = Math.max(...m.map((x) => x.d)), lh = Math.max(d.lh * px, a + dd + px * 0.02) * (tpl.lf || 1);
     const E = n > 2 ? [1] : [1, 2], all = [...[...E].reverse().map((e) => ({ i: 0, e })), ...label.map((_, i) => ({ i, e: 0 })), ...E.map((e) => ({ i: n - 1, e }))];
     const H = (all.length - 1) * lh + a + dd;
     all.forEach((r, j) => {
@@ -593,7 +593,7 @@ const DRAW = {
     const rows = lines.map((ln) => { const ch = []; ln.forEach((t, j) => { if (j) ch.push({ c: ' ' }); for (const c of up(t.t, true)) ch.push({ c, hl: t.hl }); }); return ch; });
     const meas = () => { setF(ctx, f, px); return rows.map((r) => r.reduce((w, x) => w + ctx.measureText(x.c).width + px * K, -px * K)); };
     let ws = meas(); const mx = Math.max(...ws); if (mx > maxW) { px *= maxW / mx; ws = meas(); }
-    const lh = px * 1.65, cap = ink(ctx, 'H').a, H = (rows.length - 1) * lh + cap; let k = 0;
+    const lh = px * 1.55 * (tpl.lf || 1), cap = ink(ctx, 'H').a, H = (rows.length - 1) * lh + cap; let k = 0;
     rows.forEach((r, i) => {
       let x = -ws[i] / 2; const y = -H / 2 + cap + i * lh;
       for (const ch of r) {
