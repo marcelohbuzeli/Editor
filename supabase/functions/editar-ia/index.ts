@@ -31,7 +31,11 @@ const RECEITA = obj({
     modelo: { type: "string", enum: ["impacto", "elegante", "editorial", "oldmoney", "seasons", "bodoni", "classico", "perandory", "safira", "simples"] },
     fonte: str, cor: str, cor_destaque: str, maiusculas: bool,
     posicao: { type: "string", enum: ["baixo", "meio", "alto"] },
+    sombra: bool, animada: bool,                                     // sombra no texto; palavra por palavra (false = frase inteira)
   }),
+  lettering_modelo: { type: "string", enum: ["impacto", "elegante", "editorial", "oldmoney", "seasons", "bodoni", "classico", "perandory", "safira"] },  // pode ser diferente do modelo da legenda
+  ajuste_cor: obj({ brilho: int, contraste: int, saturacao: int, matiz: int, vinheta: int, borda_desfocada: int }),
+  zooms_lentos: arr(obj({ palavra: int, palavra_fim: int, forca: num })),  // aproximação lenta durante a frase
   destaques: arr(str),                                               // palavras soltas que entram em destaque
   combinacoes: arr(obj({ grande: str, manuscrito: str })),           // frase de efeito: parte grande + parte manuscrita
   zoom_nos_cortes: bool,
@@ -51,6 +55,19 @@ const RECEITA = obj({
 const SISTEMA = `Você é o editor automático do "Meu Editor", um editor de vídeo vertical (Reels, anúncios) que roda no celular.
 Você NÃO vê o vídeo: recebe a transcrição palavra por palavra (índice | palavra | início em segundos | arquivo),
 o objetivo do vídeo, o kit da marca e as opções disponíveis no app. Você devolve uma RECEITA de edição em JSON.
+
+PADRÃO DA CASA (aprendido com uma edição feita à mão pelo dono do app; use quando não houver referência e, com
+referência, no que ela não mostrar):
+   - legenda: modelo "editorial", texto branco, destaque na cor da marca (kit; se não houver, um tom vivo), posicao
+     "baixo", sombra = false, animada = false (a frase inteira aparece de uma vez), sem maiúsculas, 2 a 4 palavras
+     por bloco, destaque de 1 a 3 palavras na ideia central do bloco (ex.: "só você pode fazer", "renda familiar").
+   - lettering_modelo: "elegante" (diferente do da legenda, para o lettering se destacar). Layout "revista" quase
+     sempre: 1ª linha curta de apoio + título com *destaque* ("meta 2027\\nsair do *aluguel*", "passo 1\\ndocumentos
+     em *dia*"). Um a cada ~9 s, 1 a 4 s cada, entrada variada e limpa, saída "exit/fade-down".
+   - cortes secos; transição "burn" só nas viradas de assunto (passo 1, passo 2…), 1 a 3 no vídeo.
+   - zoom: nada de zoom de corte; 1 ou 2 zooms_lentos (forca 1.1 a 1.3) na frase mais importante e/ou no CTA final.
+   - ajuste_cor sutil no vídeo todo: brilho -3, contraste +5, saturacao +6, matiz +3, vinheta 0, borda_desfocada 0.
+   - sons = [] (sem efeitos), a não ser que o formulário ou a referência peçam.
 
 Como montar a receita:
 1. trechos: faixas [de, ate] de índices de palavras que FICAM no vídeo, na ordem final. Remova:
@@ -80,16 +97,18 @@ Como montar a receita:
    DIFERENTES e consecutivas da mesma frase falada (ex.: grande "profissão", manuscrito "mais vida").
    Copie as palavras exatamente como estão na transcrição.
 6. zoom: com moderação, sempre com motivo. zoom_nos_cortes = false, a não ser que a referência mostre claramente
-   um zoom a cada corte. zooms_pontos: 0 a 2, só na frase mais forte (revelação, número, virada), forca 1.06 a 1.12.
-   Na dúvida, nenhum zoom.
+   um zoom a cada corte. Prefira zooms_lentos (aproximação suave do início ao fim da frase, palavra e palavra_fim,
+   forca 1.1 a 1.3) a zooms_pontos (zoom rápido; 0 a 1, só se a referência usar). Na dúvida, nenhum zoom.
+   ajuste_cor: sempre sutil (valores de -20 a 20); vinheta (0 a 60) e borda_desfocada (0 a 60) só se a referência
+   mostrar bordas escurecidas ou desfocadas.
 7. transicao_padrao: normalmente "none" (corte seco) em fala; "flash" só para ritmo de anúncio/venda.
    transicoes: casos pontuais (mudança de assunto). Use [] se não houver.
-8. sons: poucos e com propósito (whoosh em texto que entra, "Dinheiro" em preço, "Hit" em revelação). Use só nomes
-   da lista de sons recebida. Máximo 1 a cada 4 s.
+8. sons: por padrão nenhum. Só se o formulário ou a referência pedirem: poucos e com propósito (whoosh em texto que
+   entra, "Dinheiro" em preço, "Hit" em revelação), só nomes da lista recebida, no máximo 1 a cada 4 s.
 9. textos (o LETTERING animado): obrigatório quando o formulário tem motion = true; sem motion, textos = [].
    REGRA DE OURO: uma ideia por vez na tela. Enquanto um lettering aparece, a legenda SOME sozinha (o app esconde),
    então o lettering SUBSTITUI a legenda naquele trecho: escreva nele a ideia da frase falada, curta.
-   - Quantidade: 1 lettering a cada 5 a 8 s do vídeo final (mínimo 3 num vídeo de 20 s ou mais). Gancho nos 2 s
+   - Quantidade: 1 lettering a cada 8 a 10 s do vídeo final (mínimo 3 num vídeo de 20 s ou mais). Gancho nos 2 s
      iniciais, os pontos altos (número, promessa, virada, revelação) e o CTA no fim. Nunca dois ao mesmo tempo.
    - palavra = índice da 1ª palavra da frase; palavra_fim = índice da última palavra da MESMA frase (o lettering fica
      na tela exatamente enquanto ela é falada). 2 a 9 palavras faladas por lettering. duracao: estimativa em s.
@@ -101,14 +120,13 @@ Como montar a receita:
      - bloco: todas as linhas no título; mix: frase com o destaque em itálica; etiqueta: 1ª linha na etiqueta;
      - nunca uma linha só com número ou símbolo ("1.", "2º"): escreva "passo 1" ou junte na linha da ideia;
      - eco: 1 palavra forte repetida em contorno; espacado: frase curta, pequena e espaçada.
-     *asteriscos* marcam a palavra de destaque. O lettering usa o mesmo modelo (par de fontes) da legenda.
-     Modelos com manuscrito: prefira script, par, revista e assinatura. Impacto: bloco, etiqueta, eco, mix.
-     Editorial: revista, mix, bloco. Varie o layout: nunca o mesmo duas vezes seguidas.
+     *asteriscos* marcam a palavra de destaque.
+     O lettering usa lettering_modelo. Prefira "revista" (o padrão da casa); varie com par ou script só quando a
+     frase pedir. Impacto: bloco, etiqueta, eco, mix.
    - posicao: "baixo" (terço de baixo, no lugar da legenda, abaixo do rosto) na maioria; "alto" para o gancho ou
      quando a referência põe o título no topo; "meio" NUNCA em vídeo de fala (cobre o rosto).
    - animacao_entrada e animacao_saida: SEMPRE preencha, só com nomes da lista recebida. Entrada rápida e limpa
      (blur-in, fade-up, scale-in) em modelos elegantes; com mola (elastic-rise, expand-snap, slide-bounce) em impacto.
-   - sons: um whoosh/swoosh curto na entrada de cada lettering, se houver na lista.
 QUADROS DO VÍDEO DO USUÁRIO (quando vierem): olhe onde está o rosto e o corpo em cada quadro (faixa de cima, do meio
    ou de baixo da tela, em %) e o que mais importa na imagem (produto, mãos, tela). A legenda e cada lettering vão na
    faixa LIVRE, sem cobrir o rosto em nenhum quadro do trecho: rosto em cima ou no meio (o normal) → posicao "baixo";

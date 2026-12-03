@@ -2,7 +2,7 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=42';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=43';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
@@ -3059,19 +3059,33 @@ async function transcribeAll(st) {
   refresh(); saveSoon();
 }
 
-// ---------- Ajuste de cor (brilho, contraste, saturação, matiz verde↔roxo) via WebGL ----------
-function hasColor(c) { return !!c && !!(c.b || c.c || c.s || c.h); }
+// ---------- Ajuste de cor (brilho, contraste, saturação, matiz verde↔roxo, vinheta preta/branca, borda desfocada) via WebGL ----------
+// color = { b, c, s, h (-100..100), v: vinheta 0..100, vw: vinheta branca, e: borda desfocada 0..100 }
+function hasColor(c) { return !!c && !!(c.b || c.c || c.s || c.h || c.v || c.e); }
 var glPool = new Map();
 const VS = 'attribute vec2 p;uniform vec4 rect;varying vec2 uv;void main(){uv=p;vec2 q=rect.xy+p*rect.zw;gl_Position=vec4(q.x*2.0-1.0,1.0-q.y*2.0,0.0,1.0);}';
-const FS = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 adj;
+const FS = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 adj;uniform vec4 fx;uniform vec4 scr;
 void main(){
+  // distância do centro da TELA (0 no centro, 1 nos cantos): vinheta e borda seguem a tela, não o vídeo
+  vec2 d=(gl_FragCoord.xy/scr.xy-0.5)*2.0; float r=length(d)*0.7071;
   vec3 c=texture2D(tex,uv).rgb;
+  if(fx.z>0.0){
+    // borda desfocada: o raio do desfoque cresce do miolo (nítido) para as bordas
+    float m=smoothstep(0.28,0.95,r); float rad=fx.z*m*0.04;
+    if(rad>0.0008){
+      vec3 acc=vec3(0.0);
+      for(int i=0;i<28;i++){ float fi=float(i); float a=fi*2.39996; float rr=sqrt((fi+0.5)/28.0);
+        acc+=texture2D(tex,uv+vec2(cos(a),sin(a))*rr*rad*scr.zw).rgb; }
+      c=acc/28.0;
+    }
+  }
   c=pow(max(c,vec3(0.0)),vec3(exp2(-adj.x*0.9)));
   float k=adj.y>=0.0?1.0+adj.y:1.0+adj.y*0.75;
   c=(c-0.5)*k+0.5;
   float l=dot(c,vec3(0.2126,0.7152,0.0722));
   c=mix(vec3(l),c,1.0+adj.z);
   c+=adj.w*vec3(0.08,-0.12,0.11);
+  if(fx.x>0.0){ float v=smoothstep(0.32,1.08,r); c=mix(c,vec3(fx.y),clamp(v*v*(1.6-0.6*v)*fx.x*1.25,0.0,1.0)); }
   gl_FragColor=vec4(clamp(c,0.0,1.0),1.0);
 }`;
 function glFor(W, H) {
@@ -3090,7 +3104,7 @@ function glFor(W, H) {
       const ap = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
       const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
       [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
-      g = { gl, cv, uRect: gl.getUniformLocation(pr, 'rect'), uAdj: gl.getUniformLocation(pr, 'adj') };
+      g = { gl, cv, uRect: gl.getUniformLocation(pr, 'rect'), uAdj: gl.getUniformLocation(pr, 'adj'), uFx: gl.getUniformLocation(pr, 'fx'), uScr: gl.getUniformLocation(pr, 'scr') };
     }
   } catch (e) { console.warn('ajuste de cor indisponível', e); g = null; }
   if (glPool.size >= 3) glPool.clear();
@@ -3106,6 +3120,8 @@ function colorPass(ctx, W, H, src, x, y, w, h, col) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.uniform4f(g.uRect, x / W, y / H, w / W, h / H);
     gl.uniform4f(g.uAdj, (col.b || 0) / 100, (col.c || 0) / 100, (col.s || 0) / 100, (col.h || 0) / 100);
+    gl.uniform4f(g.uFx, (col.v || 0) / 100, col.vw ? 1 : 0, (col.e || 0) / 100, 0);
+    gl.uniform4f(g.uScr, W, H, W / Math.max(1, w), W / Math.max(1, h));   // zw: quanto 1 largura de tela vale na textura
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     ctx.drawImage(cv, 0, 0, W, H);
     return true;
@@ -3131,14 +3147,23 @@ function openColor(kind, id) {
     ${rangeRow('cs', 'Saturação', -100, 100, 1, col.s || 0, sg, 0)}
     ${rangeRow('ch', 'Matiz', -100, 100, 1, col.h || 0, tint, 0)}
     <div class="tintbar"><span>verde</span><span>roxo</span></div>
+    <div class="sec">Vinheta e borda</div>
+    ${rangeRow('cv', 'Vinheta', 0, 100, 1, col.v || 0, (v) => Math.round(v), 0)}
+    <div class="chips"><button class="chip ${!col.vw ? 'on' : ''}" data-vw="0">Vinheta preta</button><button class="chip ${col.vw ? 'on' : ''}" data-vw="1">Vinheta branca</button></div>
+    ${rangeRow('ce', 'Borda desfocada', 0, 100, 1, col.e || 0, (v) => Math.round(v), 0)}
     <div class="chips"><button class="chip" id="c-reset">Zerar ajustes</button></div>
     <p class="note">Toque duas vezes num controle para voltar a zero. ${kind === 'clip' ? 'Vale só para este clipe.' : 'Vale para tudo abaixo dela (vídeo e camadas), no trecho que ela ocupa na linha do tempo. A legenda não muda.'}</p>`,
   (b) => {
     bindRanges(b, {
       cb: { set: (v) => (col.b = v), fmt: sg }, cc: { set: (v) => (col.c = v), fmt: sg },
       cs: { set: (v) => (col.s = v), fmt: sg }, ch: { set: (v) => (col.h = v), fmt: tint },
+      cv: { set: (v) => (col.v = v), fmt: (v) => Math.round(v) }, ce: { set: (v) => (col.e = v), fmt: (v) => Math.round(v) },
     });
-    $('#c-reset', b).onclick = () => { commit(); Object.assign(col, { b: 0, c: 0, s: 0, h: 0 }); refresh(); openColor(kind, id); };
+    b.querySelectorAll('[data-vw]').forEach((el) => el.onclick = () => {
+      commit(); col.vw = el.dataset.vw === '1'; if (!col.v) col.v = 45;
+      b.querySelectorAll('[data-vw]').forEach((x) => x.classList.toggle('on', x === el)); draw(); openColor(kind, id);
+    });
+    $('#c-reset', b).onclick = () => { commit(); Object.assign(col, { b: 0, c: 0, s: 0, h: 0, v: 0, vw: false, e: 0 }); refresh(); openColor(kind, id); };
   });
 }
 
@@ -4520,7 +4545,10 @@ async function aplicarReceita(r, F = {}) {
   const fonteTit = FONTS.some((f) => f.id === kitP.fontes?.titulo) ? kitP.fontes.titulo : null;
   const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c.toUpperCase() : d);
   const tpl = L.modelo && L.modelo !== 'simples' && tplById(L.modelo) ? L.modelo : null;
-  Object.assign(S.cap, { tpl, upper: !!L.maiusculas, y: { alto: 0.2, meio: 0.5, baixo: 0.78 }[L.posicao] ?? 0.78 });
+  Object.assign(S.cap, { tpl, upper: !!L.maiusculas, y: { alto: 0.2, meio: 0.5, baixo: 0.72 }[L.posicao] ?? 0.72 });
+  // legenda sem sombra e/ou sem animação (frase inteira de uma vez), como o padrão da casa
+  if (typeof L.sombra === 'boolean') S.cap.shadow = L.sombra ? 60 : 0;
+  if (typeof L.animada === 'boolean') S.cap.anim = L.animada ? null : 'none';
   if (FONTS.some((f) => f.id === L.fonte)) S.cap.font = L.fonte;
   if (tpl) { S.cap.tcolor = hex(L.cor, null); S.cap.tacc = hex(L.cor_destaque, hex(cores.destaque, null)); } else S.cap.color = hex(L.cor, S.cap.color);
   let comb = 0, ruins = 0;
@@ -4529,6 +4557,22 @@ async function aplicarReceita(r, F = {}) {
   if (tplById(tpl)?.combo === 'script') for (const c of (r.combinacoes || []).slice(0, 4)) { try { A.combinar(c.grande, c.manuscrito); comb++; } catch { ruins++; } }
   const tl = (i) => (ok(i) ? A.tempoNaTimeline(P[i].m, P[i].s) : null);
   for (const z of (r.zooms_pontos || []).slice(0, 2)) { const t = tl(z.palavra); if (t != null) { try { A.zoomNaFrase(t, { forca: clamp(+z.forca || 1.1, 1.04, 1.15) }); } catch { ruins++; } } }
+  // aproximação lenta (keyframe de escala no clipe, do início ao fim da frase), como nas edições feitas à mão
+  for (const z of (r.zooms_lentos || []).slice(0, 3)) {
+    if (!ok(z.palavra)) continue;
+    const a = P[z.palavra], b = ok(z.palavra_fim) && z.palavra_fim >= z.palavra && P[z.palavra_fim].m === a.m ? P[z.palavra_fim] : a;
+    const c = S.clips.find((x) => x.mediaId === a.m && a.s >= x.in - 0.05 && a.s < x.out); if (!c) continue;
+    const s0 = Math.max(c.in, a.s), s1 = Math.min(c.out, Math.max(b.e, s0 + 1.2));
+    c.kf ??= {}; c.kf.scale = [{ t: s0, v: 1, e: 'inout' }, { t: s1, v: clamp(+z.forca || 1.12, 1.04, 1.3), e: 'linear' }];
+  }
+  // ajuste de cor sutil no vídeo todo (camada de ajuste); uma nova edição troca a camada da anterior
+  const AJ = r.ajuste_cor;
+  S.layers = S.layers.filter((x) => !(x.kind === 'adjust' && x.ia));
+  if (AJ) {
+    const col = { b: clamp(AJ.brilho | 0, -20, 20), c: clamp(AJ.contraste | 0, -20, 20), s: clamp(AJ.saturacao | 0, -25, 25), h: clamp(AJ.matiz | 0, -15, 15),
+      v: clamp(AJ.vinheta | 0, 0, 60), vw: false, e: clamp(AJ.borda_desfocada | 0, 0, 60) };
+    if (hasColor(col)) S.layers.unshift({ id: uid(), kind: 'adjust', name: 'Ajuste', ia: true, start: 0, in: 0, out: Math.max(0.5, total()), color: col });
+  }
   // transições
   const tp = ['none', 'flash', 'burn'].includes(r.transicao_padrao) ? r.transicao_padrao : 'none';
   S.clips.forEach((c, i) => (c.transition = i ? tp : 'none'));
@@ -4544,7 +4588,7 @@ async function aplicarReceita(r, F = {}) {
   // lettering: um de cada vez, do início ao fim da frase falada (a legenda some enquanto ele aparece).
   // Uma nova edição com IA substitui os letterings da anterior em vez de empilhar.
   S.layers = S.layers.filter((x) => !(x.kind === 'text' && x.layout));
-  const tplTxt = tplById(S.cap.tpl) ? S.cap.tpl : textTpl().id;
+  const tplTxt = tplById(r.lettering_modelo) ? r.lettering_modelo : tplById(S.cap.tpl) ? S.cap.tpl : textTpl().id;
   let livre = 0;
   if (F.motion !== false) for (const x of [...(r.textos || [])].sort((a, b) => a.palavra - b.palavra).slice(0, 16)) {
     const t = tl(x.palavra); if (t == null || !String(x.texto || '').trim() || t < livre) continue;
