@@ -1,4 +1,5 @@
-// "Editar com IA": recebe a TRANSCRIÇÃO (o vídeo nunca sai do aparelho), o formulário e o kit da marca,
+// "Editar com IA": recebe a TRANSCRIÇÃO, até 8 quadros pequenos do vídeo (o vídeo inteiro nunca sai do aparelho;
+// os quadros só servem para esta edição e não são guardados), o formulário e o kit da marca,
 // e devolve uma RECEITA em JSON que o app aplica com as funções que já tem (as mesmas do __agente).
 // Créditos só são debitados depois que a receita volta.
 //
@@ -108,6 +109,13 @@ Como montar a receita:
    - animacao_entrada e animacao_saida: SEMPRE preencha, só com nomes da lista recebida. Entrada rápida e limpa
      (blur-in, fade-up, scale-in) em modelos elegantes; com mola (elastic-rise, expand-snap, slide-bounce) em impacto.
    - sons: um whoosh/swoosh curto na entrada de cada lettering, se houver na lista.
+QUADROS DO VÍDEO DO USUÁRIO (quando vierem): olhe onde está o rosto e o corpo em cada quadro (faixa de cima, do meio
+   ou de baixo da tela, em %) e o que mais importa na imagem (produto, mãos, tela). A legenda e cada lettering vão na
+   faixa LIVRE, sem cobrir o rosto em nenhum quadro do trecho: rosto em cima ou no meio (o normal) → posicao "baixo";
+   pessoa enquadrada embaixo ou mesa/produto embaixo → "alto". Fundo claro → cores escuras ou modelo com contraste;
+   fundo escuro → texto claro. Zoom: só se o enquadramento for aberto (pessoa pequena, corpo inteiro ou de meio corpo
+   longe); em close ou plano médio fechado, zooms_pontos = [] e zoom_nos_cortes = false. Diga no resumo em 1 frase
+   onde está o rosto e onde você pôs os textos.
 REFERÊNCIA (quando vierem imagens): são quadros de um vídeo ou uma imagem que o usuário quer COPIAR. Antes de tudo,
    leia nelas e imite: (a) se há legenda corrida e onde fica (alto/meio/baixo), tamanho, caixa alta ou não;
    (b) o estilo das letras: serifada, manuscrito, bold condensada, fina; escolha o modelo mais parecido;
@@ -155,9 +163,16 @@ Deno.serve(async (req) => {
 
   // ---------- pedido para o Claude ----------
   const conteudo: any[] = [];
+  const jpgs = (v: unknown, n: number) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === "string" && x.length < 1_500_000).slice(0, n) as string[];
+  // quadros do PRÓPRIO vídeo (até 8, em ordem): a IA vê o enquadramento e onde está o rosto. Não são guardados.
+  const quadros = jpgs(pedido.quadros_video, 8);
+  if (quadros.length) {
+    conteudo.push({ type: "text", text: `QUADROS DO VÍDEO DO USUÁRIO (${quadros.length}, em ordem, espalhados do início ao fim do material bruto):` });
+    for (const data of quadros) conteudo.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
+  }
   // referência: até 4 JPEGs pequenos (base64) de uma imagem ou de quadros espalhados de um vídeo
-  const refs = (Array.isArray(pedido.referencia_imagens) ? pedido.referencia_imagens : [pedido.referencia_imagem])
-    .filter((x: unknown) => typeof x === "string" && x.length < 1_500_000).slice(0, 4) as string[];
+  const refs = jpgs(Array.isArray(pedido.referencia_imagens) ? pedido.referencia_imagens : pedido.referencia_imagem, 4);
+  if (refs.length) conteudo.push({ type: "text", text: "REFERÊNCIA QUE O USUÁRIO QUER COPIAR:" });
   for (const data of refs) conteudo.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } });
   const img = refs.length;
   conteudo.push({ type: "text", text: [
@@ -165,7 +180,8 @@ Deno.serve(async (req) => {
     "KIT DA MARCA:\n" + JSON.stringify(pedido.kit ?? {}, null, 1),
     "OPÇÕES DO APP:\n" + JSON.stringify(pedido.opcoes ?? {}),
     `VÍDEO: ${pedido.duracao_bruta ?? "?"} s de material bruto.`,
-    img ? (img > 1 ? `As ${img} imagens acima são quadros, em ordem, do vídeo de REFERÊNCIA que o usuário quer copiar.` : "A imagem acima é a REFERÊNCIA de estilo que o usuário quer copiar.") : "",
+    quadros.length ? "Os primeiros quadros acima são do vídeo do usuário (use para posicionar e decidir zoom, ver item QUADROS)." : "",
+    img ? (img > 1 ? `As ${img} imagens depois de REFERÊNCIA são quadros, em ordem, do vídeo de referência que o usuário quer copiar.` : "A imagem depois de REFERÊNCIA é o estilo que o usuário quer copiar.") : "",
     "TRANSCRIÇÃO (índice|palavra|início s|arquivo):\n" + pedido.transcricao,
   ].filter(Boolean).join("\n\n") });
 

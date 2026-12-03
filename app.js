@@ -2,7 +2,7 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=41';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=42';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
@@ -4355,7 +4355,8 @@ async function openConfig() {
 }
 
 // ---------- Editar com IA ----------
-// Fluxo barato: o vídeo nunca sai do aparelho. Vai só a transcrição (texto) + formulário + kit da marca.
+// Fluxo barato: o vídeo inteiro nunca sai do aparelho. Vão a transcrição (texto), 8 quadros pequenos do vídeo
+// (para a IA ver o enquadramento e onde está o rosto), o formulário e o kit da marca.
 // A função editar-ia (Claude) devolve uma receita; o app aplica com as funções do agente (window.__agente).
 const IA_OBJ = { reels: [['venda', 'Venda'], ['crescimento', 'Crescimento'], ['seguidores', 'Seguidores'], ['autoridade', 'Autoridade']],
   anuncio: [['venda', 'Venda'], ['alcance', 'Alcance'], ['leads', 'Leads'], ['trafego', 'Tráfego']] };
@@ -4365,8 +4366,8 @@ const IA_ENTRA = ['enter/blur-in', 'enter/fade-up', 'enter/scale-in', 'enter/dep
 const IA_SAI = ['exit/fade-down', 'exit/mist-out', 'exit/scale-out', 'exit/collapse-snap', 'exit/flatten-y', 'exit/lean-out-snap', 'exit/flip-away', 'exit/rise-out-burst'];
 let iaRef = null;   // { nome, imgs: [b64...] } referência visual (só JPEGs pequenos saem do aparelho; de um vídeo, 4 quadros)
 function iaForm() { const f = prefs.iaForm || {}; return { formato: f.formato || 'reels', objetivo: f.objetivo || 'venda', ideia: f.ideia || '', roteiro: f.roteiro || '', motion: f.motion ?? true, duracao: f.duracao ?? 30 }; }
-function jpegPequeno(src, w0, h0) {
-  const k = Math.min(1, (lerReferencia.lado || 768) / Math.max(w0, h0)); const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+function jpegPequeno(src, w0, h0, lado = lerReferencia.lado || 768) {
+  const k = Math.min(1, lado / Math.max(w0, h0)); const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.75).split(',')[1];
 }
 async function lerReferencia(f) {
@@ -4406,7 +4407,7 @@ async function openIA() {
     <div class="sec">Duração alvo</div>
     <div class="chips">${IA_DUR.map((d) => `<button class="chip ${F.duracao === d ? 'on' : ''}" data-dur="${d}">${d ? d + ' s' : 'Livre'}</button>`).join('')}</div>
     <button class="btn primary" id="ia-ir" disabled>Editar com IA</button>
-    <p class="note">O vídeo não sai do seu aparelho: vai só o texto da fala. O crédito só é descontado quando a edição chega. Dá para desfazer.</p>`, async (b) => {
+    <p class="note">O vídeo inteiro não sai do seu aparelho: vão o texto da fala e 8 quadros pequenos do vídeo, só para a IA ver o enquadramento e não cobrir o rosto (nada fica guardado). O crédito só é descontado quando a edição chega. Dá para desfazer.</p>`, async (b) => {
     const salvarF = () => { prefs.iaForm = { ...F }; savePrefs(); };
     b.querySelectorAll('[data-fmt]').forEach((el) => el.onclick = () => {
       F.formato = el.dataset.fmt; if (!IA_OBJ[F.formato].some(([k]) => k === F.objetivo)) F.objetivo = 'venda';
@@ -4450,6 +4451,24 @@ async function openIA() {
     };
   });
 }
+// 8 quadros pequenos do material bruto, espalhados no tempo: a IA vê o enquadramento (onde está o rosto) e
+// decide a posição da legenda e do lettering e se um zoom faz sentido. Fotos entram como estão.
+async function quadrosDoVideo() {
+  const cl = S.clips.filter((c) => media.get(c.mediaId)); if (!cl.length) return [];
+  const tot = cl.reduce((a, c) => a + (c.out - c.in), 0), out = [];
+  await idleForFrames();
+  for (const p of [0.04, 0.17, 0.3, 0.43, 0.56, 0.69, 0.82, 0.95]) {
+    let at = tot * p, c = cl[0];
+    for (const x of cl) { c = x; if (at <= x.out - x.in) break; at -= x.out - x.in; }
+    const m = media.get(c.mediaId);
+    try {
+      const src = m.isImg ? await (async () => { const im = new Image(); im.src = m.url; await im.decode(); return im; })() : await grabFrame(c.mediaId, c.in + Math.min(at, c.out - c.in - 0.05));
+      const w = src.naturalWidth || src.videoWidth || src.width, h = src.naturalHeight || src.videoHeight || src.height;
+      if (w && h) out.push(jpegPequeno(src, w, h, 448));
+    } catch {}
+  }
+  return out;
+}
 async function pedirReceita(F) {
   const A = window.__agente, P = A.palavras();
   const nome = (m) => media.get(m)?.name || m;
@@ -4465,6 +4484,7 @@ async function pedirReceita(F) {
       animacoes_entrada: IA_ENTRA.filter(presetByName), animacoes_saida: IA_SAI.filter(presetByName),
     },
     referencia_imagens: iaRef?.imgs || null,
+    quadros_video: await quadrosDoVideo().catch(() => []),
   };
   return (await sbReq('/functions/v1/editar-ia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })).json();
 }
@@ -4561,5 +4581,5 @@ $('#btn-config').onclick = openConfig;
 
 // aplicarEstado: o agente do Marcelo mexe em S direto e chama isto para redesenhar e salvar o projeto.
 const aplicarEstado = () => { S.clips.forEach(normClip); refresh(); saveSoon(); return S.clips.length; };
-window.__corte = { S, aplicarEstado, aplicarReceita, avisoInstalar, conta, exportarArquivo, galeriaSalvar, galeriaListar, linkProjeto, galeria: () => galeria, renderMixdown, openFs, closeFs, importVideos, addAudioFromFile, play, pause, seekTo, transcribeAll, startExport, media, buffers, transSound, sfxBuffer, extractAudio, decodeMp4Aac, decodeAudio };
+window.__corte = { S, aplicarEstado, aplicarReceita, quadrosDoVideo, avisoInstalar, conta, exportarArquivo, galeriaSalvar, galeriaListar, linkProjeto, galeria: () => galeria, renderMixdown, openFs, closeFs, importVideos, addAudioFromFile, play, pause, seekTo, transcribeAll, startExport, media, buffers, transSound, sfxBuffer, extractAudio, decodeMp4Aac, decodeAudio };
 window.__agente = criarAgente(window.__corte);
