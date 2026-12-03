@@ -27,7 +27,7 @@ const RECEITA = obj({
   trechos: arr(obj({ de: int, ate: int })),                          // faixas de palavras que FICAM, na ordem final
   pausa_max: num,                                                    // pausas maiores que isso (s) são cortadas
   legenda: obj({
-    modelo: { type: "string", enum: ["impacto", "elegante", "editorial", "simples"] },
+    modelo: { type: "string", enum: ["impacto", "elegante", "editorial", "oldmoney", "seasons", "bodoni", "classico", "perandory", "safira", "simples"] },
     fonte: str, cor: str, cor_destaque: str, maiusculas: bool,
     posicao: { type: "string", enum: ["baixo", "meio", "alto"] },
   }),
@@ -40,7 +40,7 @@ const RECEITA = obj({
   sons: arr(obj({ palavra: int, som: str })),                        // efeito sonoro no início dessa palavra
   textos: arr(obj({                                                  // textos / motion por cima do vídeo
     texto: str, palavra: int, duracao: num,
-    layout: { type: "string", enum: ["bloco", "script", "etiqueta", "mix", "eco", "espacado"] },
+    layout: { type: "string", enum: ["script", "par", "revista", "assinatura", "bloco", "mix", "etiqueta", "eco", "espacado"] },
     animacao_entrada: str, animacao_saida: str,
   })),
 });
@@ -57,10 +57,22 @@ Como montar a receita:
    - muletas soltas no começo e no fim ("é...", "então...", "tipo") quando não fazem falta.
    Se houver roteiro, siga a ordem e o texto do roteiro. Nunca invente palavras: só índices que existem.
 2. pausa_max: entre 0.25 e 0.5. Reels de venda/crescimento: 0.25–0.3 (ritmo rápido). Autoridade: 0.35–0.45.
-3. legenda: escolha o modelo pelo objetivo e pelo kit (impacto = forte, caixa alta; elegante = grande + manuscrito;
-   editorial = sóbrio; simples = só texto). Use as cores e a fonte do kit quando existirem (cor em #RRGGBB).
+3. legenda: escolha o modelo pelo objetivo, pelo nicho e pelo kit. Cada modelo é um par de fontes:
+   - impacto: bold condensada em caixa alta com marca-texto (venda, energia, nichos jovens);
+   - elegante: Poppins limpa + manuscrito (estética, beleza, lifestyle; marcas que usam Poppins);
+   - editorial: serifa de revista com itálica colorida (autoridade, conteúdo, sóbrio);
+   - oldmoney: serifa bold justa + manuscrito (luxo discreto, advocacia, imóveis, alto padrão);
+   - seasons: serifa leve + itálica (moda, beleza, feminino delicado);
+   - bodoni: Bodoni itálica + sem serifa fina (moda, editorial de luxo);
+   - classico: versalete serifada + itálica Baskerville (tradição, institucional, médico);
+   - perandory: serifa alta em caixa alta + manuscrito (fashion, eventos, casamento);
+   - safira: letra fina em caixa alta + Josefin Sans (minimalista, clínica, arquitetura);
+   - simples: só texto.
+   Se o kit tiver uma fonte de título serifada, prefira um modelo serifado; Poppins/Montserrat no kit: elegante ou impacto.
+   Use as cores do kit quando existirem (cor em #RRGGBB).
 4. destaques: até 1 palavra-chave a cada ~5 s (números, promessas, dores, a palavra do benefício).
-5. combinacoes: 1 a 3 frases de efeito, só se o modelo for "elegante". "grande" e "manuscrito" são duas partes
+5. combinacoes: 1 a 3 frases de efeito, só nos modelos com manuscrito (elegante, oldmoney, seasons, bodoni, classico,
+   perandory, safira); nunca em impacto, editorial ou simples. "grande" e "manuscrito" são duas partes
    DIFERENTES e consecutivas da mesma frase falada (ex.: grande "profissão", manuscrito "mais vida").
    Copie as palavras exatamente como estão na transcrição.
 6. zoom_nos_cortes: true para Reels dinâmicos (alterna zoom entre os takes). zooms_pontos: 1 a 4 picos de emoção.
@@ -71,6 +83,15 @@ Como montar a receita:
    da lista de sons recebida. Máximo 1 a cada 4 s.
 9. textos: só se o usuário pediu motion. Frases curtas (2–5 palavras) que REFORÇAM a fala (gancho no início, número,
    CTA no fim). palavra = índice onde o texto entra; duracao 1.5–3 s. Animações: só nomes da lista recebida, ou "".
+   O texto usa o mesmo modelo da legenda. Cada linha (separada por \n) vira uma parte do layout:
+   - script (Capa): 1ª linha em manuscrito, o resto no título. Ex.: "sua\nmelhor versão";
+   - par: 1ª linha título, 2ª manuscrito, 3ª apoio pequeno. Ex.: "beleza\nnatural\nsem exageros";
+   - revista: 1ª linha apoio pequeno, o resto no título. Ex.: "guia completo\no segredo da *pele*";
+   - assinatura: 1ª linha em manuscrito grande, as outras em apoio pequeno. Ex.: "Elegância\nem cada detalhe";
+   - bloco: todas as linhas no título; - mix: frase com o destaque em itálica; - etiqueta: 1ª linha na etiqueta;
+   - eco: título curto repetido em contorno; - espacado: frase curta, pequena e espaçada.
+   *asteriscos* marcam a palavra de destaque. Nos modelos com manuscrito prefira script, par, revista e assinatura;
+   em impacto, bloco, etiqueta e mix. Varie o layout ao longo do vídeo.
    Sem motion pedido: textos = [].
 10. Objetivo:
    - Reels venda: gancho de dor/desejo nos 2 s iniciais, prova, CTA claro no fim.
