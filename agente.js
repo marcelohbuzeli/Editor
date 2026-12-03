@@ -131,7 +131,7 @@ export function criarAgente(C) {
     estilo(o = {}) { Object.assign(S.cap, o); return JSON.stringify(S.cap); },
 
     // 6b) Motion/título de reforço (frase de efeito) por cima do vídeo. inicio/dur em segundos da timeline final.
-    //     layout: 'bloco' | 'script' | 'etiqueta' | 'mix' | 'eco' | 'espacado'. *palavra* = destaque do modelo.
+    //     layout: 'script' | 'par' | 'revista' | 'assinatura' | 'bloco' | 'mix' | 'etiqueta' | 'eco' | 'espacado' (o que cada linha vira: LAYOUTS.hint em estilos.js). *palavra* = destaque do modelo.
     //     Cores: tcolor (texto) e tacc (destaque); por padrão, as mesmas da legenda (identidade do cliente).
     titulo(texto, inicio, dur = 2.5, { layout = 'mix', tpl = S.cap.tpl, x = 0.5, y = 0.38, size = 80, color = '#FFFFFF', font = S.cap.font, tcolor = S.cap.tcolor || null, tacc = S.cap.tacc || null } = {}) {
       S.layers.push({ id: id(), kind: 'text', name: 'Texto', text: texto, start: inicio, in: 0, out: dur, x, y, scale: 1, rot: 0, op: 1, font, weight: 800, size, color, bg: '', shadow: true, upper: false, tpl, layout, tcolor, tacc });

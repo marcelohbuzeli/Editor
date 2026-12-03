@@ -2,10 +2,10 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=33';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=39';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
-import { criarAgente } from './agente.js?v=26';
+import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=28';
 import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=35';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
@@ -2146,7 +2146,7 @@ function openTextSheet(id, fresh = false) {
 function openTplTextSheet(L, T, fresh) {
   openSheet('layer', 'Texto de modelo', `
     <textarea id="tx-text" class="tx-in" rows="3" placeholder="Digite o texto">${esc(L.text)}</textarea>
-    <p class="note">*asteriscos* = destaque · nova linha = nova linha do título</p>
+    <p class="note">${esc(layoutById(L.layout)?.hint || '')} · *asteriscos* = destaque</p>
     <div class="sec">Modelo</div>
     <div class="chips">${TEMPLATES.map((t) => `<button class="chip ${L.tpl === t.id ? 'on' : ''}" data-tt="${t.id}">${t.name}</button>`).join('')}</div>
     <div class="sec">Layout</div>
@@ -2716,7 +2716,7 @@ function addTemplateText(layoutId, tplId) {
   const T = total(), start = S.t >= T - 0.3 ? 0 : S.t;
   commit();
   const L = { id: uid(), kind: 'text', name: 'Texto', text: lay.sample, start, in: 0, out: Math.max(0.5, Math.min(3, T - start)),
-    x: 0.5, y: 0.4, scale: 1, rot: 0, op: 1, font: S.cap.font, weight: 800, size: 80, color: '#FFFFFF', bg: '', shadow: true, upper: false,
+    x: 0.5, y: 0.4, scale: 1, rot: 0, op: 1, font: S.cap.font, weight: 800, size: 110, color: '#FFFFFF', bg: '', shadow: true, upper: false,
     tpl: tpl.id, layout: lay.id };
   S.layers.push(L); S.sel = { type: 'layer', id: L.id }; refresh();
   loadTemplateFonts().then(draw);
@@ -4429,7 +4429,7 @@ async function pedirReceita(F) {
     formulario: { formato: F.formato, objetivo: F.objetivo, ideia: F.ideia, roteiro: F.roteiro, motion: F.motion, duracao_alvo_s: F.duracao || null },
     kit, transcricao, duracao_bruta: +[...new Set(S.clips.map((c) => c.mediaId))].reduce((t, m) => t + (media.get(m)?.isImg ? 0 : media.get(m)?.duration || 0), 0).toFixed(1),
     opcoes: {
-      modelos_legenda: ['impacto', 'elegante', 'editorial', 'simples'], fontes: FONTS.map((f) => f.id),
+      modelos_legenda: [...TEMPLATES.map((t) => t.id), 'simples'], fontes: FONTS.map((f) => f.id),
       sons: (sfxIndex || []).map((x) => x.name),
       animacoes_entrada: presetsOf('enter').slice(0, 16).map((p) => p.n), animacoes_saida: presetsOf('exit').slice(0, 10).map((p) => p.n),
     },
@@ -4475,7 +4475,7 @@ async function aplicarReceita(r, F = {}) {
   let comb = 0, ruins = 0;
   if (tpl && (r.destaques || []).length) A.destacar(r.destaques.slice(0, 30));
   if (r.zoom_nos_cortes) A.zooms(); else S.zooms = [];
-  if (tpl === 'elegante') for (const c of (r.combinacoes || []).slice(0, 4)) { try { A.combinar(c.grande, c.manuscrito); comb++; } catch { ruins++; } }
+  if (tplById(tpl)?.combo === 'script') for (const c of (r.combinacoes || []).slice(0, 4)) { try { A.combinar(c.grande, c.manuscrito); comb++; } catch { ruins++; } }
   const tl = (i) => (ok(i) ? A.tempoNaTimeline(P[i].m, P[i].s) : null);
   for (const z of (r.zooms_pontos || []).slice(0, 6)) { const t = tl(z.palavra); if (t != null) { try { A.zoomNaFrase(t, { forca: clamp(+z.forca || 1.2, 1.05, 1.35) }); } catch { ruins++; } } }
   // transições
