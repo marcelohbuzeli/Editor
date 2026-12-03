@@ -68,16 +68,19 @@ Como montar a receita:
    - classico: versalete serifada + itálica Baskerville (tradição, institucional, médico);
    - perandory: serifa alta em caixa alta + manuscrito (fashion, eventos, casamento);
    - safira: letra fina em caixa alta + Josefin Sans (minimalista, clínica, arquitetura);
-   - simples: só texto.
+   - simples: só texto (só quando o formulário NÃO pede motion; com motion, escolha um dos modelos acima).
    Se o kit tiver uma fonte de título serifada, prefira um modelo serifado; Poppins/Montserrat no kit: elegante ou impacto.
    Use as cores do kit quando existirem (cor em #RRGGBB).
+   posicao da legenda: "baixo" (terço de baixo). Em vídeo de fala o rosto fica no terço de cima e no meio:
+   nunca "meio"; "alto" só se a pessoa estiver enquadrada embaixo ou se a referência fizer assim.
 4. destaques: até 1 palavra-chave a cada ~6 s (números, promessas, dores, a palavra do benefício), fora dos trechos com lettering.
 5. combinacoes: 0 a 2 frases de efeito (0 se houver lettering a menos de 3 s delas), só nos modelos com manuscrito (elegante, oldmoney, seasons, bodoni, classico,
    perandory, safira); nunca em impacto, editorial ou simples. "grande" e "manuscrito" são duas partes
    DIFERENTES e consecutivas da mesma frase falada (ex.: grande "profissão", manuscrito "mais vida").
    Copie as palavras exatamente como estão na transcrição.
-6. zoom_nos_cortes: true para Reels dinâmicos (alterna zoom entre os takes). zooms_pontos: 1 a 4 picos de emoção.
-   forca entre 1.1 e 1.3.
+6. zoom: com moderação, sempre com motivo. zoom_nos_cortes = false, a não ser que a referência mostre claramente
+   um zoom a cada corte. zooms_pontos: 0 a 2, só na frase mais forte (revelação, número, virada), forca 1.06 a 1.12.
+   Na dúvida, nenhum zoom.
 7. transicao_padrao: normalmente "none" (corte seco) em fala; "flash" só para ritmo de anúncio/venda.
    transicoes: casos pontuais (mudança de assunto). Use [] se não houver.
 8. sons: poucos e com propósito (whoosh em texto que entra, "Dinheiro" em preço, "Hit" em revelação). Use só nomes
@@ -95,11 +98,13 @@ Como montar a receita:
      - revista: 1ª linha apoio pequeno, o resto no título. Ex.: "guia completo\\no segredo da *pele*";
      - assinatura: 1ª linha em manuscrito grande, as outras em apoio pequeno. Ex.: "Elegância\\nem cada detalhe";
      - bloco: todas as linhas no título; mix: frase com o destaque em itálica; etiqueta: 1ª linha na etiqueta;
+     - nunca uma linha só com número ou símbolo ("1.", "2º"): escreva "passo 1" ou junte na linha da ideia;
      - eco: 1 palavra forte repetida em contorno; espacado: frase curta, pequena e espaçada.
      *asteriscos* marcam a palavra de destaque. O lettering usa o mesmo modelo (par de fontes) da legenda.
      Modelos com manuscrito: prefira script, par, revista e assinatura. Impacto: bloco, etiqueta, eco, mix.
      Editorial: revista, mix, bloco. Varie o layout: nunca o mesmo duas vezes seguidas.
-   - posicao: "meio" na maioria; "alto" se o rosto ocupa a parte de baixo; "baixo" só se a referência fizer assim.
+   - posicao: "baixo" (terço de baixo, no lugar da legenda, abaixo do rosto) na maioria; "alto" para o gancho ou
+     quando a referência põe o título no topo; "meio" NUNCA em vídeo de fala (cobre o rosto).
    - animacao_entrada e animacao_saida: SEMPRE preencha, só com nomes da lista recebida. Entrada rápida e limpa
      (blur-in, fade-up, scale-in) em modelos elegantes; com mola (elastic-rise, expand-snap, slide-bounce) em impacto.
    - sons: um whoosh/swoosh curto na entrada de cada lettering, se houver na lista.
@@ -108,8 +113,8 @@ REFERÊNCIA (quando vierem imagens): são quadros de um vídeo ou uma imagem que
    (b) o estilo das letras: serifada, manuscrito, bold condensada, fina; escolha o modelo mais parecido;
    (c) as cores do texto e do destaque (copie em #RRGGBB, elas valem mais que o kit);
    (d) se o vídeo usa lettering grande no meio da tela, com que frequência e quantas linhas;
-   (e) o ritmo: cortes secos, zoom, transições. Se a referência só tem lettering e quase nenhuma legenda, use
-   modelo "simples" com destaques = [] e combinacoes = [] e deixe o lettering carregar o vídeo.
+   (e) o ritmo: cortes secos, zoom, transições. Se a referência quase não tem legenda corrida, mesmo assim escolha
+   o modelo mais parecido (o lettering usa o modelo da legenda) e use destaques = [] e combinacoes = [].
    No resumo, diga em 1 frase o que você copiou da referência.
 10. Objetivo:
    - Reels venda: gancho de dor/desejo nos 2 s iniciais, prova, CTA claro no fim.

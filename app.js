@@ -2,7 +2,7 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=40';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=41';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
@@ -1952,7 +1952,7 @@ function drawTextLayer(ctx, W, H, L, t, pre) {
   const sc = kfVal(L, 'scale', s, L.scale ?? 1), lx = kfVal(L, 'x', s, L.x ?? 0.5) * W, ly = kfVal(L, 'y', s, L.y ?? 0.5) * H;
   const rot = kfVal(L, 'rot', s, L.rot ?? 0), op = clamp(kfVal(L, 'op', s, L.op ?? 1), 0, 1);
   ctx.save(); ctx.translate(lx, ly); if (rot) ctx.rotate(rot * Math.PI / 180); if (sc !== 1) ctx.scale(sc, sc);
-  const tpl0 = L.layout && capTplOf({ tpl: L.tpl, tcolor: L.tcolor, tacc: L.tacc }), tpl = tpl0 && { ...tpl0, lf: L.tlh ?? 1, tls: L.tls || 0 };
+  const tpl0 = L.layout && capTplOf({ tpl: tplById(L.tpl) ? L.tpl : textTpl().id, tcolor: L.tcolor, tacc: L.tacc }), tpl = tpl0 && { ...tpl0, lf: L.tlh ?? 1, tls: L.tls || 0 };
   if (tpl) {
     // texto de modelo: layout pronto com as fontes, cores e animação do modelo
     const len = L.out - L.in, lt = stillPreview ? Math.max(t - L.start, 2) : t - L.start, B = (L.size || 80) * Math.min(W, H) / 1080;
@@ -4021,6 +4021,21 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'y') { e.preventDefault(); redo(); }
 });
 $('#btn-redo').onclick = redo;
+// Delete/Backspace apaga o item selecionado; Espaço dá play/pause (fora de campos de texto e da tela cheia)
+function deleteSelected() {
+  const sel = S.sel; if (!sel) return;
+  if (sel.type === 'clip') deleteClip(sel.id);
+  else if (sel.type === 'clipaudio') deleteClipAudio(sel.id);
+  else if (sel.type === 'audio') deleteAudio(sel.id);
+  else if (sel.type === 'caption') deleteCaption(sel.id);
+  else if (sel.type === 'layer') { commit(); S.layers = S.layers.filter((x) => x.id !== sel.id); S.sel = null; refresh(); }
+}
+document.addEventListener('keydown', (e) => {
+  if (FSP.on || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); if (!S.clips.length || E.exporting) return; E.playing ? pause() : play(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel) { e.preventDefault(); deleteSelected(); }
+});
 $('#btn-play').onclick = () => (E.playing ? (E.exporting ? null : pause()) : play());
 $('#btn-export').onclick = openExport;
 $('#btn-add-first').onclick = () => $('#file-video').click();
@@ -4485,7 +4500,7 @@ async function aplicarReceita(r, F = {}) {
   const fonteTit = FONTS.some((f) => f.id === kitP.fontes?.titulo) ? kitP.fontes.titulo : null;
   const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c.toUpperCase() : d);
   const tpl = L.modelo && L.modelo !== 'simples' && tplById(L.modelo) ? L.modelo : null;
-  Object.assign(S.cap, { tpl, upper: !!L.maiusculas, y: { alto: 0.25, meio: 0.5, baixo: 0.75 }[L.posicao] ?? S.cap.y });
+  Object.assign(S.cap, { tpl, upper: !!L.maiusculas, y: { alto: 0.2, meio: 0.5, baixo: 0.78 }[L.posicao] ?? 0.78 });
   if (FONTS.some((f) => f.id === L.fonte)) S.cap.font = L.fonte;
   if (tpl) { S.cap.tcolor = hex(L.cor, null); S.cap.tacc = hex(L.cor_destaque, hex(cores.destaque, null)); } else S.cap.color = hex(L.cor, S.cap.color);
   let comb = 0, ruins = 0;
@@ -4493,7 +4508,7 @@ async function aplicarReceita(r, F = {}) {
   if (r.zoom_nos_cortes) A.zooms(); else S.zooms = [];
   if (tplById(tpl)?.combo === 'script') for (const c of (r.combinacoes || []).slice(0, 4)) { try { A.combinar(c.grande, c.manuscrito); comb++; } catch { ruins++; } }
   const tl = (i) => (ok(i) ? A.tempoNaTimeline(P[i].m, P[i].s) : null);
-  for (const z of (r.zooms_pontos || []).slice(0, 6)) { const t = tl(z.palavra); if (t != null) { try { A.zoomNaFrase(t, { forca: clamp(+z.forca || 1.2, 1.05, 1.35) }); } catch { ruins++; } } }
+  for (const z of (r.zooms_pontos || []).slice(0, 2)) { const t = tl(z.palavra); if (t != null) { try { A.zoomNaFrase(t, { forca: clamp(+z.forca || 1.1, 1.04, 1.15) }); } catch { ruins++; } } }
   // transições
   const tp = ['none', 'flash', 'burn'].includes(r.transicao_padrao) ? r.transicao_padrao : 'none';
   S.clips.forEach((c, i) => (c.transition = i ? tp : 'none'));
@@ -4506,14 +4521,17 @@ async function aplicarReceita(r, F = {}) {
   for (const x of (r.sons || []).slice(0, 20)) { const t = tl(x.palavra); if (t != null) { try { if (await addSfxEm(x.som, t)) sons++; } catch {} } }
   // textos / motion
   let textos = 0;
-  // lettering: um de cada vez, do início ao fim da frase falada (a legenda some enquanto ele aparece)
+  // lettering: um de cada vez, do início ao fim da frase falada (a legenda some enquanto ele aparece).
+  // Uma nova edição com IA substitui os letterings da anterior em vez de empilhar.
+  S.layers = S.layers.filter((x) => !(x.kind === 'text' && x.layout));
+  const tplTxt = tplById(S.cap.tpl) ? S.cap.tpl : textTpl().id;
   let livre = 0;
   if (F.motion !== false) for (const x of [...(r.textos || [])].sort((a, b) => a.palavra - b.palavra).slice(0, 16)) {
     const t = tl(x.palavra); if (t == null || !String(x.texto || '').trim() || t < livre) continue;
     const fimP = ok(x.palavra_fim) && x.palavra_fim >= x.palavra ? x.palavra_fim : null, tf = fimP != null ? tl(fimP) : null;
     const fala = tf != null && tf > t ? tf - t + 0.45 : +x.duracao || 2.2, dur = clamp(fala, 1.2, 5);
-    const y = { alto: 0.32, meio: 0.45, baixo: 0.62 }[x.posicao] ?? 0.45;
-    A.titulo(String(x.texto).slice(0, 70), +t.toFixed(2), dur, { layout: LAYOUTS.some((l) => l.id === x.layout) ? x.layout : 'mix', y, size: 100, tcolor: S.cap.tcolor || null, tacc: S.cap.tacc || null, font: fonteTit || S.cap.font });
+    const y = { alto: 0.24, meio: 0.45, baixo: 0.7 }[x.posicao] ?? 0.7;
+    A.titulo(String(x.texto).slice(0, 70), +t.toFixed(2), dur, { tpl: tplTxt, layout: LAYOUTS.some((l) => l.id === x.layout) ? x.layout : 'mix', y, size: 100, tcolor: S.cap.tcolor || null, tacc: S.cap.tacc || null, font: fonteTit || S.cap.font });
     const Ly = S.layers[S.layers.length - 1];
     Ly.anim = { in: presetByName(x.animacao_entrada) ? x.animacao_entrada : IA_ENTRA[0], out: presetByName(x.animacao_saida) ? x.animacao_saida : IA_SAI[0] };
     livre = t + dur + 0.4; textos++;
