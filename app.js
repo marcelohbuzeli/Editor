@@ -135,6 +135,10 @@ function updUndo() { $('#btn-undo').disabled = !hist.past.length; $('#btn-redo')
 // velocidade do clipe: 2 = duas vezes mais rápido (o clipe ocupa metade do tempo na linha do tempo)
 const spd = (c) => c.speed || 1;
 const clipLen = (c) => (c.out - c.in) / spd(c);
+// velocidade da camada de vídeo: o trecho do vídeo (in→out) ocupa (out - in) / velocidade na linha do tempo
+const lspd = (L) => (L.kind === 'video' && L.speed) || 1;
+const lspan = (L) => (L.out - L.in) / lspd(L);
+const lsrc = (L, t) => L.in + (t - L.start) * lspd(L);
 const srcAt = (r, t) => r.clip.in + (t - r.start) * spd(r.clip);   // tempo na linha do tempo -> tempo no arquivo
 const tlAt = (r, s) => r.start + (s - r.clip.in) / spd(r.clip);    // tempo no arquivo -> tempo na linha do tempo
 function layout() {
@@ -376,10 +380,10 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
   for (const ly of S.layers) {
     if (ly.kind !== 'video' || !(ly.volume > 0 || hasKf(ly, 'vol'))) continue;
     const m = media.get(ly.srcId), b = m && buffers.get(m.bufferId); if (!b) continue;
-    const e = ly.start + ly.out - ly.in; if (e <= fromT || ly.start >= T) continue;
+    const e = ly.start + lspan(ly), lk = lspd(ly); if (e <= fromT || ly.start >= T) continue;
     const s0 = Math.max(ly.start, fromT), e0 = Math.min(e, T);
-    const lpts = hasKf(ly, 'vol') ? gainPts(ly.start, e0, (x) => kfVal(ly, 'vol', ly.in + x - ly.start, ly.volume || 0)) : null;
-    add(b.buffer, ly.volume || 0, s0, ly.in + (s0 - ly.start), e0 - s0, lpts);
+    const lpts = hasKf(ly, 'vol') ? gainPts(ly.start, e0, (x) => kfVal(ly, 'vol', lsrc(ly, x), ly.volume || 0)) : null;
+    add(b.buffer, ly.volume || 0, s0, lsrc(ly, s0), e0 - s0, lpts, lk);
   }
   // trilhas de áudio extraídas
   for (const a of S.audios) {
@@ -706,7 +710,7 @@ let progScroll = false;
 const half = () => sc.clientWidth / 2;
 function renderTimeline() {
   const pps = S.pps, T = total(), L = layout(), h = half();
-  const audioEnd = [...S.audios, ...S.layers].reduce((m, a) => Math.max(m, a.start + a.out - a.in), 0);
+  const audioEnd = [...S.audios, ...S.layers].reduce((m, a) => Math.max(m, a.start + lspan(a)), 0);
   inner.style.width = (Math.max(T, audioEnd) * pps + sc.clientWidth) + 'px';
 
   // régua
@@ -723,9 +727,9 @@ function renderTimeline() {
   for (const L of S.layers) {
     const el = document.createElement('div');
     el.className = 'lay' + (L.kind === 'adjust' ? ' adj' : L.kind === 'text' ? ' txt' : '') + (S.sel?.type === 'layer' && S.sel.id === L.id ? ' sel' : '');
-    el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, (L.out - L.in) * pps - 2) + 'px'; el.style.top = (ll.map.get(L.id) * 40) + 'px';
+    el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, lspan(L) * pps - 2) + 'px'; el.style.top = (ll.map.get(L.id) * 40) + 'px';
     const th = L.kind === 'image' ? images.get(L.srcId)?.url : media.get(L.srcId)?.thumb; if (th) el.style.backgroundImage = `url(${th})`;
-    el.innerHTML = (L.kind === 'adjust' ? '<span class="nm">Ajuste</span>' : L.kind === 'text' ? `<span class="nm">${L.layout ? 'Modelo' : 'Texto'}</span><span class="tx">${esc(stripMarks(L.text))}</span>` : `<span class="nm">${L.kind === 'image' ? 'Imagem' : 'Vídeo'}</span>`) + kfMarks(L, L.in, L.out, pps);
+    el.innerHTML = (L.kind === 'adjust' ? '<span class="nm">Ajuste</span>' : L.kind === 'text' ? `<span class="nm">${L.layout ? 'Modelo' : 'Texto'}</span><span class="tx">${esc(stripMarks(L.text))}</span>` : `<span class="nm">${L.kind === 'image' ? 'Imagem' : 'Vídeo' + (lspd(L) !== 1 ? ' · ' + fmtSpd(lspd(L)) : '')}</span>`) + kfMarks(L, L.in, L.out, pps);
     el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } select('layer', L.id); };
     if (S.sel?.type === 'layer' && S.sel.id === L.id) addHandles(el);
     bindDrag(el, 'layer', L.id, spanOps(el, L, h, { free: L.kind !== 'video', maxOut: L.kind === 'video' ? (media.get(L.srcId)?.duration ?? Infinity) : Infinity }));
@@ -879,6 +883,7 @@ function renderToolbar() {
     const lk = S.layers.find((x) => x.id === sel.id)?.kind;
     items = [
       lk === 'adjust' ? ['contrast', 'Ajustes', () => openColor('layer', sel.id)] : lk === 'text' ? ['edit', 'Editar texto', () => openTextSheet(sel.id)] : ['sliders', 'Ajustar', () => openLayerSheet(sel.id)],
+      ...(lk === 'video' ? [['gauge', 'Velocidade', () => openLayerSheet(sel.id)]] : []),
       ['scissors', 'Dividir', () => splitLayer(sel.id)], ['trimL', 'Cortar início', () => trimLayer(sel.id, 'start')], ['trimR', 'Cortar fim', () => trimLayer(sel.id, 'end')],
       ['target', 'Início aqui', () => { const L = S.layers.find((x) => x.id === sel.id); commit(); L.start = S.t; refresh(); }],
       ['trash', 'Apagar', () => { commit(); S.layers = S.layers.filter((x) => x.id !== sel.id); S.sel = null; refresh(); }, 'danger'],
@@ -1343,6 +1348,10 @@ function setClipSpeed(c, k) {
   S.t = clamp(S.t, 0, total());
   prepareSpeeds().catch((e) => console.warn('velocidade', e));
 }
+// muda a velocidade da camada de vídeo mantendo o trecho escolhido e o início na linha do tempo
+function setLayerSpeed(L, k) {
+  if (k === 1) delete L.speed; else L.speed = k;
+}
 function openSpeedSheet(id) {
   const c = S.clips.find((x) => x.id === id); if (!c) return;
   const html = () => `<div class="sec">Velocidade do clipe</div>
@@ -1492,7 +1501,7 @@ function kfTarget(sel = S.sel) {
   if (sel.type === 'layer') {
     const o = S.layers.find((x) => x.id === sel.id); if (!o || o.kind === 'adjust') return null;
     return { kind: 'layer', o, name: o.kind === 'image' ? 'Camada de imagem' : o.kind === 'text' ? 'Texto' : 'Camada de vídeo', props: [...KF_VIS, ...(o.kind === 'video' ? ['vol'] : [])],
-      a: o.start, b: o.start + o.out - o.in, src: (t) => o.in + (t - o.start), tl: (s) => o.start + (s - o.in) };
+      a: o.start, b: o.start + lspan(o), src: (t) => lsrc(o, t), tl: (s) => o.start + (s - o.in) / lspd(o) };
   }
   if (sel.type === 'audio') {
     const o = S.audios.find((x) => x.id === sel.id); if (!o) return null;
@@ -1905,9 +1914,9 @@ function syncLayers(t) {
   for (const L of S.layers) {
     if (L.kind !== 'video') continue;
     const v = layerVideo(L); if (!v) continue;
-    const len = L.out - L.in, active = t >= L.start && t < L.start + len, s = L.in + clamp(t - L.start, 0, Math.max(0, len - 0.02));
+    const len = lspan(L), k = lspd(L), active = t >= L.start && t < L.start + len, s = L.in + clamp(t - L.start, 0, Math.max(0, len - 0.02)) * k;
     if (active && E.playing && !E.stalled) {
-      if (v.playbackRate !== (E.rate || 1)) v.playbackRate = E.rate || 1;
+      if (v.playbackRate !== (E.rate || 1) * k) v.playbackRate = (E.rate || 1) * k;
       if (v.paused) v.play().catch(() => {});
       if (!v.seeking && Math.abs(v.currentTime - s) > 0.25) v.currentTime = s;
     } else {
@@ -1921,14 +1930,14 @@ function syncLayers(t) {
 function drawLayers(ctx, W, H, t, pre) {
   if (pre) layerRects = [];
   for (const L of S.layers) {
-    const len = L.out - L.in; if (t < L.start || t >= L.start + len) continue;
+    const len = lspan(L); if (t < L.start || t >= L.start + len) continue;
     let src, sw, sh;
     if (L.kind === 'adjust') continue;
     if (L.kind === 'text') { drawTextLayer(ctx, W, H, L, t, pre); continue; }
     if (L.kind === 'image') { const im = images.get(L.srcId); if (!im) continue; src = im.img; sw = im.w; sh = im.h; }
     else { const v = layerEls.get(L.id); if (!v || v.readyState < 2) continue; src = v; sw = v.videoWidth; sh = v.videoHeight; }
     if (!sw || !sh) continue;
-    const s = L.in + (t - L.start);
+    const s = lsrc(L, t);
     const sc = kfVal(L, 'scale', s, L.scale), lx = kfVal(L, 'x', s, L.x) * W, ly = kfVal(L, 'y', s, L.y) * H;
     const rot = kfVal(L, 'rot', s, L.rot ?? 0), op = clamp(kfVal(L, 'op', s, L.op ?? 1), 0, 1);
     const w = sc * W, h = w * sh / sw, x = lx - w / 2, y = ly - h / 2;
@@ -2190,7 +2199,7 @@ function layerLanes() {
   const lanes = [], res = new Map();
   for (const L of [...S.layers].sort((a, b) => a.start - b.start)) {
     let li = lanes.findIndex((e) => e <= L.start + 0.001); if (li < 0) { li = lanes.length; lanes.push(0); }
-    lanes[li] = L.start + L.out - L.in; res.set(L.id, li);
+    lanes[li] = L.start + lspan(L); res.set(L.id, li);
   }
   return { map: res, count: lanes.length };
 }
@@ -2203,6 +2212,9 @@ function openLayerSheet(id) {
     ${rangeRow('lx', 'Horizontal', 0, 100, 1, Math.round(kfGet(T, 'x') * 100), pctf)}
     ${rangeRow('ly', 'Vertical', 0, 100, 1, Math.round(kfGet(T, 'y') * 100), pctf)}
     ${isImg ? rangeRow('ld', 'Duração', 0.5, 30, 0.1, L.out - L.in, sec) : rangeRow('lv', 'Volume', 0, 200, 1, Math.round(kfGet(T, 'vol') * 100), pctf)}
+    ${isImg ? '' : `<div class="sec">Velocidade</div>
+    <div class="chips" id="l-spd">${SPEEDS.map((k) => `<button class="chip ${lspd(L) === k ? 'on' : ''}" data-lspd="${k}">${fmtSpd(k)}</button>`).join('')}</div>
+    <p class="note" id="l-spd-info"></p>`}
     <button class="btn" id="l-kf">${inlineIc('key')} Animar com keyframes</button>
     <div class="chips"><button class="chip" id="l-center">Centralizar</button><button class="chip" id="l-full">Tela cheia</button></div>
     <p class="note">Dica: arraste a camada na prévia para mover; com dois dedos, aumenta ou diminui.${isImg ? '' : ' O som deste vídeo começa em 0% (mudo).'}</p>`,
@@ -2213,6 +2225,13 @@ function openLayerSheet(id) {
       ld: { set: (v) => (L.out = L.in + v), fmt: sec, after: renderTimeline }, lv: { set: (v) => kfPut(T, 'vol', v / 100), fmt: pctf, after: renderTimeline },
     });
     $('#l-kf', b).onclick = openKfSheet;
+    const spdInfo = () => { const el = $('#l-spd-info', b); if (el) el.textContent = `Duração: ${lspan(L).toFixed(1)}s (original ${(L.out - L.in).toFixed(1)}s).`; };
+    spdInfo();
+    b.querySelectorAll('[data-lspd]').forEach((el) => el.onclick = () => {
+      commit(); setLayerSpeed(L, +el.dataset.lspd);
+      b.querySelectorAll('[data-lspd]').forEach((x) => x.classList.toggle('on', +x.dataset.lspd === lspd(L)));
+      spdInfo(); renderTimeline(); draw(); saveSoon();
+    });
     $('#l-center', b).onclick = () => { commit(); kfPut(T, 'x', 0.5); kfPut(T, 'y', 0.5); sync(); draw(); };
     $('#l-full', b).onclick = () => {
       commit(); kfPut(T, 'x', 0.5); kfPut(T, 'y', 0.5);
@@ -2283,20 +2302,20 @@ function spanOps(el, L, h, opt) {
   return {
     start: (st) => { st.o = { start: L.start, in: L.in, out: L.out }; },
     move: (st, dt, snapT) => {
-      const o = st.o, len = o.out - o.in, pps = st.pps;
+      const o = st.o, k = lspd(L), len = (o.out - o.in) / k, pps = st.pps;
       if (st.mode === 'm') {
         let ns = snapT(clamp(o.start + dt, 0, Math.max(0, st.T - 0.1)));
         const ne = snapT(ns + len); if (ne !== ns + len && ne - len >= 0) ns = ne - len;
         L.start = ns;
       } else if (st.mode === 'l') {
-        const end = o.start + len, minS = opt.free ? 0 : Math.max(0, o.start - o.in);
+        const end = o.start + len, minS = opt.free ? 0 : Math.max(0, o.start - o.in / k);
         const ns = clamp(snapT(o.start + dt), minS, end - 0.2);
-        if (opt.free) { L.start = ns; L.in = 0; L.out = end - ns; } else { L.in = o.in + (ns - o.start); L.start = ns; }
+        if (opt.free) { L.start = ns; L.in = 0; L.out = end - ns; } else { L.in = o.in + (ns - o.start) * k; L.start = ns; }
       } else {
         const ne = snapT(o.start + len + dt);
-        L.out = clamp(o.in + (ne - o.start), o.in + 0.2, opt.maxOut);
+        L.out = clamp(o.in + (ne - o.start) * k, o.in + 0.2, opt.maxOut);
       }
-      el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, (L.out - L.in) * pps - 2) + 'px';
+      el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, lspan(L) * pps - 2) + 'px';
     },
   };
 }
@@ -2430,10 +2449,10 @@ async function buildExportAudio(T) {
 function splitLayer(id) {
   const L = S.layers.find((x) => x.id === id); if (!L) return;
   const off = S.t - L.start;
-  if (off < 0.1 || off > L.out - L.in - 0.1) return toast('Coloque o cursor dentro da camada selecionada');
+  if (off < 0.1 || off > lspan(L) - 0.1) return toast('Coloque o cursor dentro da camada selecionada');
   commit();
-  const nl = { ...structuredClone(L), id: uid(), start: S.t, in: L.in + off };
-  L.out = L.in + off;
+  const so = off * lspd(L), nl = { ...structuredClone(L), id: uid(), start: S.t, in: L.in + so };
+  L.out = L.in + so;
   S.layers.splice(S.layers.indexOf(L) + 1, 0, nl);
   S.sel = { type: 'layer', id: nl.id };
   toast('Camada dividida', 1400);
@@ -2441,9 +2460,10 @@ function splitLayer(id) {
 }
 function trimLayer(id, side) {
   const L = S.layers.find((x) => x.id === id), off = S.t - L.start;
-  if (off < 0.05 || off > L.out - L.in - 0.05) return toast('Coloque o cursor dentro da camada selecionada');
+  if (off < 0.05 || off > lspan(L) - 0.05) return toast('Coloque o cursor dentro da camada selecionada');
   commit();
-  if (side === 'start') { L.in += off; L.start = S.t; } else L.out = L.in + off;
+  const so = off * lspd(L);
+  if (side === 'start') { L.in += so; L.start = S.t; } else L.out = L.in + so;
   refresh();
 }
 // arrastar / pinçar a camada na prévia
@@ -3339,7 +3359,7 @@ async function exportFrames(res, codecs) {
     function fin() { clearTimeout(to); v.removeEventListener('loadeddata', fin); v.removeEventListener('canplay', fin); v.removeEventListener('seeked', fin); ok(); }
     v.addEventListener('loadeddata', fin); v.addEventListener('canplay', fin); v.addEventListener('seeked', fin);
   });
-  const layerActive = (L, t) => t >= L.start && t < L.start + L.out - L.in;
+  const layerActive = (L, t) => t >= L.start && t < L.start + lspan(L);
   const layersAt = (t) => {
     let ps = null;
     for (const L of S.layers) {
@@ -3347,13 +3367,13 @@ async function exportFrames(res, codecs) {
       const v = layerVideo(L); if (!v) continue;
       if (!v.paused) v.pause();
       if (!layerActive(L, t)) continue;
-      const len = L.out - L.in, s = L.in + clamp(t - L.start, 0, Math.max(0, len - 0.02));
+      const len = lspan(L), s = L.in + clamp(t - L.start, 0, Math.max(0, len - 0.02)) * lspd(L);
       if (!v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - s) < 0.25 / FPS) continue;
       (ps ||= []).push(seekVid(v, s).then(() => waitFrame(v)));
     }
     return ps && Promise.all(ps);
   };
-  const clipHasLayer = (r) => S.layers.some((L) => L.kind === 'video' && L.start < r.end && L.start + L.out - L.in > r.start);
+  const clipHasLayer = (r) => S.layers.some((L) => L.kind === 'video' && L.start < r.end && L.start + lspan(L) > r.start);
   E.rate = 1;
   const progress = () => {
     const pct = Math.min(99, Math.round(100 * k / total_frames));
