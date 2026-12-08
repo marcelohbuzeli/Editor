@@ -361,6 +361,7 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
     const pts = hasKf(c, 'vol') ? gainPts(r.start, r.end, (x) => S.origVolume * kfVal(c, 'vol', srcAt(r, x), c.volume ?? 1) * fadeMul(x - r.start, len, fi, fo))
       : (fi || fo) ? [[r.start, fi ? 0 : v], [r.start + fi, v], [r.end - fo, v], [r.end, fo ? 0 : v]] : null;
     const k = spd(c);
+    if (k > SPD_MUTE) continue; // acelerado demais: sem som
     if (k === 1) add(b.buffer, v, r.start + off, c.in + off, len - off, pts);
     else {
       // com velocidade: usa o áudio esticado sem mudar o tom da voz (se ainda não ficou pronto, toca acelerado)
@@ -381,7 +382,7 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
   for (const ly of S.layers) {
     if (ly.kind !== 'video' || !(ly.volume > 0 || hasKf(ly, 'vol'))) continue;
     const m = media.get(ly.srcId), b = m && buffers.get(m.bufferId); if (!b) continue;
-    const e = ly.start + lspan(ly), lk = lspd(ly); if (e <= fromT || ly.start >= T) continue;
+    const e = ly.start + lspan(ly), lk = lspd(ly); if (lk > SPD_MUTE) continue; if (e <= fromT || ly.start >= T) continue;
     const s0 = Math.max(ly.start, fromT), e0 = Math.min(e, T);
     const lpts = hasKf(ly, 'vol') ? gainPts(ly.start, e0, (x) => kfVal(ly, 'vol', lsrc(ly, x), ly.volume || 0)) : null;
     add(b.buffer, ly.volume || 0, s0, lsrc(ly, s0), e0 - s0, lpts, lk);
@@ -430,7 +431,11 @@ function syncVideos(t) {
   else if (!v) { v = pool.find((x) => x !== activeV) || pool[0]; assign(v, r.clip, s); }
   if (v !== activeV) { if (activeV) activeV.pause(); activeV = v; }
   const pr = spd(r.clip) * (E.rate || 1);
-  if (E.playing && !E.stalled) {
+  if (E.playing && !E.stalled && pr > 8 && !still) {
+    // muito rápido para o player tocar: mostra por saltos de quadro
+    if (!v.paused) v.pause();
+    if (!v.seeking && v._pending == null && Math.abs(v.currentTime - s) > 0.05) v.currentTime = s;
+  } else if (E.playing && !E.stalled) {
     if (v.paused) v.play().catch(() => {});
     // Vídeo atrasado ou adiantado em relação ao áudio: corrige aos poucos mudando a velocidade em até 7%
     // (cada "pulo" com currentTime faz o vídeo recarregar e trava imagem e som). Só pula se a diferença for grande.
@@ -438,7 +443,7 @@ function syncVideos(t) {
     if (!v.seeking && Math.abs(drift) > 0.6) { v.currentTime = s; if (v.playbackRate !== pr) v.playbackRate = pr; }
     else { const want = Math.abs(drift) > 0.03 ? pr * (1 - clamp(drift, -0.3, 0.3) * 0.25) : pr; if (Math.abs(v.playbackRate - want) > 0.004) v.playbackRate = want; }
   } else {
-    if (v.playbackRate !== pr) v.playbackRate = pr;
+    if (pr <= 8 && v.playbackRate !== pr) v.playbackRate = pr;
     if (!v.paused) v.pause();
     if (!v.seeking && v._pending == null && Math.abs(v.currentTime - s) > 0.04) v.currentTime = s;
   }
@@ -1337,14 +1342,42 @@ function openCutSheet(clipId, editar = false) {
 function soundKeyDefault(c) { const x = { ...c, trSnd: null }; return soundKey(x); }
 // ---------- Zoom in / zoom out (efeito dentro do clipe) ----------
 // ---------- Velocidade do clipe ----------
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const SPEEDS = [0.5, 0.75, 1, 1.5, 2, 3, 5, 10, 20, 50, 100];
+const SPD_MIN = 0.25, SPD_MAX = 100;
 const fmtSpd = (k) => `${(+k).toFixed(2).replace(/\.?0+$/, '')}x`;
+// acima disso o som do trecho fica mudo (acelerado demais para ouvir) e a prévia anda por quadros
+const SPD_MUTE = 4;
+// controle deslizante em escala logarítmica: 0–1000 → 0.25x–100x (fino nas velocidades baixas, alcança 100x)
+const spdRound = (k) => clamp(k < 2 ? Math.round(k * 20) / 20 : k < 10 ? Math.round(k * 10) / 10 : Math.round(k), SPD_MIN, SPD_MAX);
+const uToSpd = (u) => spdRound(SPD_MIN * Math.pow(SPD_MAX / SPD_MIN, u / 1000));
+const spdToU = (k) => Math.round(1000 * Math.log(k / SPD_MIN) / Math.log(SPD_MAX / SPD_MIN));
+// bloco de velocidade: botões prontos, controle deslizante até 100x e campo para digitar
+function speedCtlHtml(k) {
+  return `<div class="chips" id="spd-chips">${SPEEDS.map((x) => `<button class="chip ${k === x ? 'on' : ''}" data-spd="${x}">${fmtSpd(x)}</button>`).join('')}</div>
+    ${rangeRow('spd', 'Velocidade', 0, 1000, 1, spdToU(k), (u) => fmtSpd(uToSpd(u)), spdToU(1))}
+    <div class="row spd-type"><label>Digitar</label><input type="number" id="spd-num" min="${SPD_MIN}" max="${SPD_MAX}" step="0.05" value="${k}" inputmode="decimal"><span class="val">x</span></div>`;
+}
+function bindSpeedCtl(b, get, set, after) {
+  const upd = () => {
+    const k = get();
+    b.querySelectorAll('[data-spd]').forEach((el) => el.classList.toggle('on', +el.dataset.spd === k));
+    const r = $('[data-k="spd"]', b); if (r && document.activeElement !== r) r.value = spdToU(k);
+    const v = $('[data-v="spd"]', b); if (v) v.textContent = fmtSpd(k);
+    const n = $('#spd-num', b); if (n && document.activeElement !== n) n.value = k;
+    after?.(false);
+  };
+  bindRanges(b, { spd: { set: (u) => { set(uToSpd(u)); upd(); }, fmt: (u) => fmtSpd(uToSpd(u)), after: () => after?.(true) } });
+  b.querySelectorAll('[data-spd]').forEach((el) => el.onclick = () => { commit(); set(+el.dataset.spd); upd(); after?.(true); draw(); });
+  const n = $('#spd-num', b);
+  n.addEventListener('change', () => { const k = parseFloat(String(n.value).replace(',', '.')); if (!(k > 0)) return upd(); commit(); set(spdRound(k)); n.value = get(); upd(); after?.(true); draw(); });
+  return upd;
+}
 const stretchCache = new Map(); // "bufferId|in|out|speed" -> AudioBuffer já esticado (tom da voz preservado)
 const stretchKey = (bufferId, c) => `${bufferId}|${c.in.toFixed(3)}|${c.out.toFixed(3)}|${spd(c)}`;
 function speedJobs() {
   const jobs = [];
   for (const c of S.clips) {
-    if (spd(c) === 1 || c.aOn === false) continue;
+    if (spd(c) === 1 || spd(c) > SPD_MUTE || c.aOn === false) continue;
     const m = media.get(c.mediaId), b = m && buffers.get(m.bufferId); if (!b) continue;
     const key = stretchKey(m.bufferId, c); if (!stretchCache.has(key)) jobs.push({ key, buf: b.buffer, a: c.in, b: c.out, k: spd(c) });
   }
@@ -1395,7 +1428,7 @@ async function timeStretch(buf, a, b, k) {
   return res;
 }
 function setClipSpeed(c, k) {
-  k = clamp(Math.round(k * 100) / 100, 0.25, 4);
+  k = spdRound(k);
   const old = spd(c); if (old === k) return;
   // zooms ficam no mesmo momento da fala
   S.zooms.forEach((z) => { if (z.clipId === c.id) { z.off *= old / k; z.dur *= old / k; } });
@@ -1405,26 +1438,22 @@ function setClipSpeed(c, k) {
 }
 // muda a velocidade da camada de vídeo mantendo o trecho escolhido e o início na linha do tempo
 function setLayerSpeed(L, k) {
+  k = spdRound(k);
   if (k === 1) delete L.speed; else L.speed = k;
 }
 function openSpeedSheet(id) {
   const c = S.clips.find((x) => x.id === id); if (!c) return;
+  const info = () => `Duração: ${clipLen(c).toFixed(1)}s (original ${(c.out - c.in).toFixed(1)}s). ${spd(c) > SPD_MUTE ? `Acima de ${SPD_MUTE}x o som deste clipe fica mudo.` : 'O tom da voz é mantido.'} Toque duplo no controle volta para 1x.`;
   const html = () => `<div class="sec">Velocidade do clipe</div>
-    <div class="chips" id="spd-chips">${SPEEDS.map((k) => `<button class="chip ${spd(c) === k ? 'on' : ''}" data-spd="${k}">${fmtSpd(k)}</button>`).join('')}</div>
-    ${rangeRow('spd', 'Ajuste fino', 0.25, 4, 0.05, spd(c), fmtSpd, 1)}
-    <p class="note" id="spd-info">Duração: ${clipLen(c).toFixed(1)}s (original ${(c.out - c.in).toFixed(1)}s). O tom da voz é mantido. Toque duplo no controle volta para 1x.</p>
+    ${speedCtlHtml(spd(c))}
+    <p class="note" id="spd-info">${info()}</p>
     <div class="chips"><button class="chip" id="spd-all">Aplicar ${fmtSpd(spd(c))} em todos os clipes</button></div>`;
-  const upd = (b) => {
-    b.querySelectorAll('[data-spd]').forEach((el) => el.classList.toggle('on', +el.dataset.spd === spd(c)));
-    $('#spd-info', b).textContent = `Duração: ${clipLen(c).toFixed(1)}s (original ${(c.out - c.in).toFixed(1)}s). O tom da voz é mantido. Toque duplo no controle volta para 1x.`;
-    $('#spd-all', b).textContent = `Aplicar ${fmtSpd(spd(c))} em todos os clipes`;
-    const r = $('[data-k="spd"]', b); if (r) { r.value = spd(c); $('[data-v="spd"]', b).textContent = fmtSpd(spd(c)); }
-    updTime();
-  };
   openSheet('speed', 'Velocidade', html(), (b) => {
-    bindRanges(b, { spd: { set: (v) => { setClipSpeed(c, v); upd(b); }, fmt: fmtSpd, after: () => { renderTimeline(); saveSoon(); } } });
-    b.querySelectorAll('[data-spd]').forEach((el) => el.onclick = () => { commit(); setClipSpeed(c, +el.dataset.spd); upd(b); renderTimeline(); draw(); });
-    $('#spd-all', b).onclick = () => { commit(); const k = spd(c); S.clips.forEach((x) => setClipSpeed(x, k)); upd(b); renderTimeline(); draw(); toast(`Todos os clipes em ${fmtSpd(k)}`); };
+    const upd = bindSpeedCtl(b, () => spd(c), (k) => setClipSpeed(c, k), (final) => {
+      $('#spd-info', b).textContent = info(); $('#spd-all', b).textContent = `Aplicar ${fmtSpd(spd(c))} em todos os clipes`; updTime();
+      if (final) { renderTimeline(); saveSoon(); }
+    });
+    $('#spd-all', b).onclick = () => { commit(); const k = spd(c); S.clips.forEach((x) => setClipSpeed(x, k)); upd(); renderTimeline(); draw(); toast(`Todos os clipes em ${fmtSpd(k)}`); };
   });
 }
 
@@ -2057,7 +2086,10 @@ function syncLayers(t) {
     if (L.kind !== 'video') continue;
     const v = layerVideo(L); if (!v) continue;
     const len = lspan(L), k = lspd(L), active = t >= L.start && t < L.start + len, s = L.in + clamp(t - L.start, 0, Math.max(0, len - 0.02)) * k;
-    if (active && E.playing && !E.stalled) {
+    if (active && E.playing && !E.stalled && (E.rate || 1) * k > 8) {
+      if (!v.paused) v.pause();
+      if (!v.seeking && Math.abs(v.currentTime - s) > 0.05) v.currentTime = s;
+    } else if (active && E.playing && !E.stalled) {
       if (v.playbackRate !== (E.rate || 1) * k) v.playbackRate = (E.rate || 1) * k;
       if (v.paused) v.play().catch(() => {});
       if (!v.seeking && Math.abs(v.currentTime - s) > 0.25) v.currentTime = s;
@@ -2355,7 +2387,7 @@ function openLayerSheet(id) {
     ${rangeRow('ly', 'Vertical', 0, 100, 1, Math.round(kfGet(T, 'y') * 100), pctf)}
     ${isImg ? rangeRow('ld', 'Duração', 0.5, 30, 0.1, L.out - L.in, sec) : rangeRow('lv', 'Volume', 0, 200, 1, Math.round(kfGet(T, 'vol') * 100), pctf)}
     ${isImg ? '' : `<div class="sec">Velocidade</div>
-    <div class="chips" id="l-spd">${SPEEDS.map((k) => `<button class="chip ${lspd(L) === k ? 'on' : ''}" data-lspd="${k}">${fmtSpd(k)}</button>`).join('')}</div>
+    ${speedCtlHtml(lspd(L))}
     <p class="note" id="l-spd-info"></p>`}
     <button class="btn" id="l-kf">${inlineIc('key')} Animar com keyframes</button>
     <div class="chips"><button class="chip" id="l-center">Centralizar</button><button class="chip" id="l-full">Tela cheia</button></div>
@@ -2367,13 +2399,9 @@ function openLayerSheet(id) {
       ld: { set: (v) => (L.out = L.in + v), fmt: sec, after: renderTimeline }, lv: { set: (v) => kfPut(T, 'vol', v / 100), fmt: pctf, after: renderTimeline },
     });
     $('#l-kf', b).onclick = openKfSheet;
-    const spdInfo = () => { const el = $('#l-spd-info', b); if (el) el.textContent = `Duração: ${lspan(L).toFixed(1)}s (original ${(L.out - L.in).toFixed(1)}s).`; };
+    const spdInfo = () => { const el = $('#l-spd-info', b); if (el) el.textContent = `Duração: ${lspan(L).toFixed(1)}s (original ${(L.out - L.in).toFixed(1)}s).${lspd(L) > SPD_MUTE ? ` Acima de ${SPD_MUTE}x o som da camada fica mudo.` : ''}`; };
     spdInfo();
-    b.querySelectorAll('[data-lspd]').forEach((el) => el.onclick = () => {
-      commit(); setLayerSpeed(L, +el.dataset.lspd);
-      b.querySelectorAll('[data-lspd]').forEach((x) => x.classList.toggle('on', +x.dataset.lspd === lspd(L)));
-      spdInfo(); renderTimeline(); draw(); saveSoon();
-    });
+    if (!isImg) bindSpeedCtl(b, () => lspd(L), (k) => setLayerSpeed(L, k), (final) => { spdInfo(); if (final) { renderTimeline(); saveSoon(); } });
     $('#l-center', b).onclick = () => { commit(); kfPut(T, 'x', 0.5); kfPut(T, 'y', 0.5); sync(); draw(); };
     $('#l-full', b).onclick = () => {
       commit(); kfPut(T, 'x', 0.5); kfPut(T, 'y', 0.5);
@@ -3670,7 +3698,7 @@ async function exportFrames(res, codecs) {
       E.stalled = true; v.pause();
       await seekVid(v, srcT(k));
       await emitUpTo(k / FPS, r, v); await drain();
-      if (seekMode || lastK() || clipHasLayer(r)) continue; // com camada de vídeo: sempre quadro a quadro
+      if (seekMode || lastK() || clipHasLayer(r) || spd(c) > 8) continue; // com camada de vídeo: sempre quadro a quadro
       // depois, tenta tocar e capturar cada quadro novo (mais rápido). Se perder algum quadro, volta para a busca.
       const res = await new Promise((done) => {
         let fin = false, lastCb = performance.now();
