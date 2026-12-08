@@ -679,3 +679,21 @@ select { height: 38px; padding: 0 10px; font: 500 14px var(--font); }
 #toolbar { justify-content: flex-start; }
 #toolbar > :first-child { margin-left: auto; }
 #toolbar > :last-child { margin-right: auto; }
+.kf-seg { font-weight: 400; opacity: .7; margin-left: 6px; text-transform: none; letter-spacing: 0; }
+.kf-curve { width: 100%; max-width: 360px; display: block; margin: 10px auto 0; touch-action: none; user-select: none; }
+.kf-curve.off { opacity: .35; }
+.kf-curve .kc-bg { fill: rgba(255,255,255,.04); stroke: var(--line); rx: 10; }
+.kf-curve .kc-grid { stroke: rgba(255,255,255,.18); stroke-dasharray: 3 4; }
+.kf-curve .kc-arm { stroke: #FF8A50; stroke-width: 1.5; }
+.kf-curve .kc-path { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; }
+.kf-curve .kc-end { fill: #fff; }
+.kf-curve .kc-h { fill: #FF8A50; stroke: #fff; stroke-width: 2; cursor: grab; }
+/* lixeira sempre no canto direito da barra */
+#toolbar > .tool.danger:last-child { margin-left: auto; margin-right: 0; position: sticky; right: 0; background: var(--s1); border-left: 1px solid var(--line); border-radius: 10px; }
+#toolbar > .tool.danger:last-child:first-child { margin-left: auto; }
+/* ímã da linha do tempo */
+#snap-guide { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #FFD84D; box-shadow: 0 0 8px rgba(255, 216, 77, .8); pointer-events: none; z-index: 20; display: none; }
+/* mudar a ordem dos clipes */
+.reorder { position: fixed; left: 0; right: 0; z-index: 60; pointer-events: none; background: rgba(10, 7, 18, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.reorder .ro-mini { position: absolute; top: 6px; bottom: 6px; border-radius: 8px; background-color: #2a2040; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); transition: left .14s ease; }
+.reorder .ro-mini.drag { transition: none; transform: scale(1.12); box-shadow: 0 0 0 2px var(--accent), 0 8px 20px rgba(0, 0, 0, .6); z-index: 2; }

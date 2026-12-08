@@ -54,6 +54,7 @@ const ICONS = {
   zoomOut: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6"/>',
   fade: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 21 21 3M3 15l12-12M3 9l6-6"/>',
   wave: '<path d="M2 12h2M6 8v8M10 4v16M14 7v10M18 10v4M22 12h0"/>',
+  film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18"/>',
   layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
@@ -118,7 +119,7 @@ const buffers = new Map();  // id -> { buffer, peaks, name, fileKey }
 
 function loadPrefs() { try { return JSON.parse(localStorage.getItem('corte-prefs') || '{}'); } catch { return {}; } }
 function savePrefs() {
-  try { localStorage.setItem('corte-prefs', JSON.stringify({ v: 3, cap: S.cap, fx: S.fx, groqKey: prefs.groqKey, res: prefs.res, br: prefs.br, zoomDef: prefs.zoomDef, fadeDef: prefs.fadeDef, sfxTrim: prefs.sfxTrim, textTpl: prefs.textTpl })); } catch {}
+  try { localStorage.setItem('corte-prefs', JSON.stringify({ v: 3, cap: S.cap, fx: S.fx, groqKey: prefs.groqKey, res: prefs.res, br: prefs.br, zoomDef: prefs.zoomDef, fadeDef: prefs.fadeDef, sfxTrim: prefs.sfxTrim, textTpl: prefs.textTpl, kfEase: prefs.kfEase })); } catch {}
 }
 
 // ---------- Histórico (desfazer/refazer) ----------
@@ -473,6 +474,7 @@ const letteringAt = (t) => S.layers.some((L) => L.kind === 'text' && L.layout &&
 let stillPreview = false; // prévia parada: textos de modelo aparecem completos para editar
 function renderFrame(ctx, W, H, t, r, v, pre = false) {
   stillPreview = pre && !E.playing;
+  grainT = t;
   drawBase(ctx, W, H, t, r, v);
   composeTransition(ctx, W, H, t);
   drawLayers(ctx, W, H, t, pre); // camadas: acima do vídeo, abaixo da legenda
@@ -864,6 +866,7 @@ function renderToolbar() {
     items = [
       ['scissors', 'Dividir', splitAtPlayhead], ['trash', 'Apagar', () => deleteClip(sel.id), 'danger'],
       ['fade', 'Fade', () => openClipFade(sel.id)], ['zoomIn', 'Zoom', () => openZoomSheet(sel.id)], ['gauge', 'Velocidade', () => openSpeedSheet(sel.id)],
+      ['layers', 'Virar camada', () => clipToLayer(sel.id)],
       ['zap', 'Transições', () => openTransitionFor(sel.id)], ['contrast', 'Ajustes', () => openColor('clip', sel.id)], ['volume', 'Som', openAudioHub],
       ['x', 'Fechar', () => select(null)],
     ];
@@ -884,6 +887,7 @@ function renderToolbar() {
     items = [
       lk === 'adjust' ? ['contrast', 'Ajustes', () => openColor('layer', sel.id)] : lk === 'text' ? ['edit', 'Editar texto', () => openTextSheet(sel.id)] : ['sliders', 'Ajustar', () => openLayerSheet(sel.id)],
       ...(lk === 'video' ? [['gauge', 'Velocidade', () => openLayerSheet(sel.id)]] : []),
+      ...(lk === 'video' || lk === 'image' ? [['film', 'Para trilha principal', () => layerToMain(sel.id)]] : []),
       ['scissors', 'Dividir', () => splitLayer(sel.id)], ['trimL', 'Cortar início', () => trimLayer(sel.id, 'start')], ['trimR', 'Cortar fim', () => trimLayer(sel.id, 'end')],
       ['target', 'Início aqui', () => { const L = S.layers.find((x) => x.id === sel.id); commit(); L.start = S.t; refresh(); }],
       ['trash', 'Apagar', () => { commit(); S.layers = S.layers.filter((x) => x.id !== sel.id); S.sel = null; refresh(); }, 'danger'],
@@ -904,6 +908,8 @@ function renderToolbar() {
   }
   $('#btn-kf').classList.toggle('ready', !!kfTarget());
   tb.innerHTML = '';
+  // lixeira sempre no fim, presa no canto direito
+  items = [...items.filter((x) => x[3] !== 'danger'), ...items.filter((x) => x[3] === 'danger')];
   for (const [icon, label, fn, cls] of items) {
     const b = document.createElement('button'); b.className = 'tool ' + (cls || '');
     b.innerHTML = `${ic(icon)}<span>${label}</span>`; b.onclick = fn; tb.appendChild(b);
@@ -1015,8 +1021,15 @@ function mergeCaption(id) {
 const isImgFile = (f) => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|heic|heif|avif|bmp)$/i.test(f.name);
 const IMG_DUR = 3;      // duração inicial de uma foto na trilha principal (s)
 const IMG_MAX = 600;    // dá para esticar a foto até 10 min
+// posição na trilha principal mais perto da agulha (começo ou fim do clipe sob o cursor)
+function insertIndexAt(t) {
+  const L = layout(); if (!L.length) return 0;
+  const r = clipAt(t, L); if (t >= L[L.length - 1].end - 0.001) return L.length;
+  return t - r.start <= r.end - t ? r.i : r.i + 1;
+}
 async function importVideos(files) {
   ac(); let warned = false, nImg = 0, nVid = 0;
+  let at = S.clips.length ? insertIndexAt(S.t) : 0; const firstAt = at;
   for (const f of files) {
     toast(`Carregando ${f.name}…`, 60000);
     try {
@@ -1024,15 +1037,57 @@ async function importVideos(files) {
       commit();
       media.set(m.id, m);
       if (!S.aspect) S.aspect = m.isImg ? 9 / 16 : m.w / m.h;
-      S.clips.push(normClip({ id: uid(), mediaId: m.id, in: 0, out: m.isImg ? IMG_DUR : m.duration, transition: S.clips.length ? newClipTransition() : 'none', volume: 1 }));
+      S.clips.splice(at++, 0, normClip({ id: uid(), mediaId: m.id, in: 0, out: m.isImg ? IMG_DUR : m.duration, transition: S.clips.length ? newClipTransition() : 'none', volume: 1 }));
       if (m.isImg) nImg++; else nVid++;
       if (!m.bufferId && !m.isImg) { warned = true; toast('Vídeo adicionado, mas não consegui ler o áudio dele', 4000); }
       dbPut('file:' + m.id, f);
     } catch (e) { console.error(e); warned = true; toast('Não consegui abrir ' + f.name + ': ' + e.message, 4000); }
   }
   if (!galeria && S.clips.length) criarProjetoAuto();
+  if (at > firstAt && S.clips[firstAt]) { const r = layout()[firstAt]; S.t = r.start; S.sel = { type: 'clip', id: r.clip.id }; }
   if (!warned) toast(nImg && !nVid ? (nImg > 1 ? 'Fotos adicionadas' : 'Foto adicionada') + ' (3 s cada; arraste a borda para mudar)' : nImg ? 'Vídeos e fotos adicionados' : 'Vídeo adicionado', 2200);
   refresh();
+}
+// ---------- Camada ↔ trilha principal ----------
+async function layerToMain(id) {
+  const L = S.layers.find((x) => x.id === id); if (!L || (L.kind !== 'video' && L.kind !== 'image')) return;
+  let mediaId = L.srcId, out = L.out, inn = L.in;
+  if (L.kind === 'image') {
+    const im = images.get(L.srcId); if (!im) return;
+    const f = new File([await (await fetch(im.url)).blob()], im.name || 'foto.png', { type: 'image/png' });
+    const m = await loadMedia(f); media.set(m.id, m); dbPut('file:' + m.id, f);
+    mediaId = m.id; inn = 0; out = Math.min(IMG_MAX, L.out - L.in);
+  }
+  commit();
+  const at = insertIndexAt(L.start);
+  const c = normClip({ id: uid(), mediaId, in: inn, out, transition: 'none', volume: L.kind === 'video' ? (L.volume > 0 ? L.volume : 1) : 1 });
+  if (L.kind === 'video' && L.speed) c.speed = L.speed;
+  if (L.kf) { c.kf = structuredClone(L.kf); delete c.kf.x; delete c.kf.y; delete c.kf.scale; if (!Object.keys(c.kf).length) delete c.kf; }
+  S.clips.splice(at, 0, c);
+  S.layers = S.layers.filter((x) => x !== L);
+  const r = layout()[at]; S.t = r.start; S.sel = { type: 'clip', id: c.id };
+  if (spd(c) !== 1) prepareSpeeds().catch(() => {});
+  toast('Camada virou clipe da trilha principal', 2000); refresh();
+}
+async function clipToLayer(id) {
+  if (S.clips.length < 2) return toast('A trilha principal precisa de pelo menos mais um clipe');
+  const r = layout().find((x) => x.clip.id === id); if (!r) return;
+  const c = r.clip, m = media.get(c.mediaId); if (!m) return;
+  let L;
+  if (m.isImg) {
+    const f = new File([await (await fetch(m.url)).blob()], m.name || 'foto.png', { type: 'image/png' });
+    const im = await loadImage(f); images.set(im.id, im); dbPut('file:' + im.id, f);
+    L = { id: uid(), kind: 'image', srcId: im.id, name: m.name, start: r.start, in: 0, out: r.end - r.start, x: 0.5, y: 0.5, scale: 1, volume: 0 };
+  } else {
+    L = { id: uid(), kind: 'video', srcId: c.mediaId, name: m.name, start: r.start, in: c.in, out: c.out, x: 0.5, y: 0.5, scale: 1, volume: c.aOn === false ? 0 : (c.volume ?? 1) * S.origVolume };
+    if (spd(c) !== 1) L.speed = spd(c);
+  }
+  // a camada cobre a tela como o clipe cobria
+  const a = S.aspect || 9 / 16, ar = m.w / m.h; L.scale = Math.max(1, ar / a) * (c.sc ?? 1);
+  commit();
+  S.clips = S.clips.filter((x) => x !== c); S.zooms = S.zooms.filter((z) => z.clipId !== c.id);
+  S.layers.push(L); S.sel = { type: 'layer', id: L.id };
+  toast('Clipe virou camada (a trilha principal fechou o espaço)', 2400); refresh();
 }
 // ---------- Fotos na trilha principal ----------
 // Uma foto (JPG, PNG…) vira um "player" parado: um canvas já com fundo branco (PNG transparente fica sobre branco)
@@ -1374,15 +1429,25 @@ function openSpeedSheet(id) {
 }
 
 const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+// Cada zoom parte da escala exata em que o vídeo está naquele instante (inclusive no meio de outro zoom):
+// zoom in só aumenta a partir dali e fica; zoom out volta ao normal a partir dali.
 function zoomAt(t, r) {
   if (!r || !S.zooms.length) return 1;
-  const local = t - r.start; let val = 1;
-  for (const z of S.zooms.filter((x) => x.clipId === r.clip.id).sort((a, b) => a.off - b.off)) {
+  const zs = S.zooms.filter((x) => x.clipId === r.clip.id).sort((a, b) => a.off - b.off);
+  if (!zs.length) return 1;
+  const local = t - r.start, seg = [];
+  const valAt = (x) => {
+    let v = 1;
+    for (const g of seg) { if (x < g.off) break; v = g.from + (g.to - g.from) * ease(clamp((x - g.off) / g.dur, 0, 1)); }
+    return v;
+  };
+  for (const z of zs) {
     if (local < z.off) break;
-    const e = ease(clamp((local - z.off) / z.dur, 0, 1)), Z = z.amount;
-    val = z.type === 'in' ? 1 + (Z - 1) * e : Z - (Z - 1) * e;
+    const cur = valAt(z.off), Z = Math.max(1, z.amount || 1);
+    const from = z.type === 'in' ? cur : (cur > 1.001 ? cur : Z), to = z.type === 'in' ? cur * Z : 1;
+    seg.push({ off: z.off, dur: Math.max(0.01, z.dur), from, to });
   }
-  return val;
+  return valAt(local);
 }
 function openZoomSheet(clipId, editId) {
   const r = layout().find((x) => x.clip.id === clipId); if (!r) return;
@@ -1449,7 +1514,24 @@ const KF_PROPS = {
 };
 const KF_VIS = ['x', 'y', 'scale', 'rot', 'op'];
 const KF_EASE = { linear: (p) => p, in: (p) => p * p * p, out: (p) => 1 - Math.pow(1 - p, 3), inout: ease };
-const KF_EASE_LABEL = { linear: 'Linear', in: 'Entrada suave', out: 'Saída suave', inout: 'Suave' };
+const KF_EASE_LABEL = { linear: 'Linear', in: 'Entrada suave', out: 'Saída suave', inout: 'Suave', custom: 'Personalizada' };
+// curva personalizada (como no Premiere): bezier com 2 alças; y pode passar de 0–1 para dar um pico (passa do valor e volta)
+const bzc = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+const bzCache = new Map();
+function bezEase(bz) {
+  const key = bz.join(','); let f = bzCache.get(key); if (f) return f;
+  const [x1, y1, x2, y2] = bz;
+  f = (p) => {
+    if (p <= 0) return 0; if (p >= 1) return 1;
+    let lo = 0, hi = 1, t = p;
+    for (let i = 0; i < 28; i++) { const x = bzc(t, x1, x2); if (Math.abs(x - p) < 1e-5) break; if (x < p) lo = t; else hi = t; t = (lo + hi) / 2; }
+    return bzc(t, y1, y2);
+  };
+  bzCache.set(key, f); return f;
+}
+// alças iniciais quando se parte de uma curva pronta
+const KF_BZ = { linear: [0.33, 0.33, 0.67, 0.67], in: [0.55, 0, 0.9, 0.45], out: [0.1, 0.55, 0.45, 1], inout: [0.65, 0, 0.35, 1] };
+const kfEaseFn = (k) => (k.e === 'custom' && k.bz ? bezEase(k.bz) : KF_EASE[k.e] || KF_EASE.linear);
 const KF_TOL = 0.02;
 // campo do valor-base de cada propriedade (vale quando ela não tem keyframes)
 const KF_BASE = {
@@ -1464,7 +1546,7 @@ function kfVal(o, p, src, base) {
   if (src <= ks[0].t) return ks[0].v;
   for (let i = 1; i < ks.length; i++) {
     const b = ks[i];
-    if (src <= b.t) { const a = ks[i - 1], q = b.t === a.t ? 1 : (src - a.t) / (b.t - a.t); return a.v + (b.v - a.v) * (KF_EASE[a.e] || KF_EASE.linear)(q); }
+    if (src <= b.t) { const a = ks[i - 1], q = b.t === a.t ? 1 : (src - a.t) / (b.t - a.t); return a.v + (b.v - a.v) * kfEaseFn(a)(q); }
   }
   return ks[ks.length - 1].v;
 }
@@ -1545,8 +1627,17 @@ function openKfSheet() {
     </div>
     <input type="range" id="kf-scrub" class="scrub" min="${T.a}" max="${Math.max(T.a, T.b - 0.01)}" step="0.01" value="${S.t}" aria-label="Cursor">
     ${rows}
-    <div class="sec">Curva até o próximo keyframe</div>
+    <div class="sec">Curva do trecho <span id="kf-seg" class="kf-seg"></span></div>
     <div class="chips" id="kf-ease">${Object.entries(KF_EASE_LABEL).map(([k, l]) => `<button class="chip" data-ke="${k}">${l}</button>`).join('')}</div>
+    <svg id="kf-curve" class="kf-curve" viewBox="0 0 220 150" aria-label="Curva do trecho">
+      <rect x="20" y="0" width="180" height="150" class="kc-bg"/>
+      <line x1="20" x2="200" y1="${kcY(0)}" y2="${kcY(0)}" class="kc-grid"/><line x1="20" x2="200" y1="${kcY(1)}" y2="${kcY(1)}" class="kc-grid"/>
+      <line id="kc-l1" class="kc-arm"/><line id="kc-l2" class="kc-arm"/>
+      <path id="kc-path" class="kc-path"/>
+      <circle cx="20" cy="${kcY(0)}" r="4" class="kc-end"/><circle cx="200" cy="${kcY(1)}" r="4" class="kc-end"/>
+      <circle id="kc-h1" r="9" class="kc-h" data-h="1"/><circle id="kc-h2" r="9" class="kc-h" data-h="2"/>
+    </svg>
+    <p class="note" id="kf-curve-note">Arraste as bolinhas para criar sua curva. Puxando para cima da linha de cima, o movimento passa do ponto e volta (pico maior).</p>
     <div class="chips kf-acts"><button class="chip" id="kf-delhere">Apagar deste ponto</button><button class="chip danger" id="kf-clear">Limpar todos</button></div>
     <p class="note">Toque no ◆ para marcar o valor no cursor. Depois do primeiro ◆, mover o controle em outro ponto cria o próximo sozinho e o Editor anima entre eles. ${T.kind === 'layer' || T.kind === 'clip' ? 'Também dá para arrastar na prévia.' : ''}</p>`,
   (b) => {
@@ -1573,11 +1664,37 @@ function openKfSheet() {
     };
     $('#kf-prev', b).onclick = () => jump(-1); $('#kf-next', b).onclick = () => jump(1);
     b.querySelectorAll('[data-ke]').forEach((el) => el.onclick = () => {
-      const t = kfTarget(); if (!t) return; const s = kfSrcNow(t), keys = t.props.map((p) => kfKeyAt(t.o, p, s)).filter(Boolean);
-      if (keys.length) { commit(); keys.forEach((k) => (k.e = el.dataset.ke)); toast(`Curva: ${KF_EASE_LABEL[el.dataset.ke]}`); }
-      else toast(`Novos keyframes vão usar a curva ${KF_EASE_LABEL[el.dataset.ke]}`);
-      prefs.kfEase = el.dataset.ke; savePrefs(); kfSync(); draw();
+      const t = kfTarget(); if (!t) return; const keys = kfSegKeys(t).keys, e = el.dataset.ke;
+      if (keys.length) {
+        commit();
+        keys.forEach((k) => { if (e === 'custom') k.bz ??= (KF_BZ[k.e] || KF_BZ.inout).slice(); k.e = e; });
+        toast(`Curva do trecho: ${KF_EASE_LABEL[e]}`);
+      } else toast(`Novos keyframes vão usar a curva ${KF_EASE_LABEL[e]}`);
+      if (e !== 'custom') { prefs.kfEase = e; savePrefs(); }
+      kfSync(); draw();
     });
+    // arrastar as alças da curva
+    const svg = $('#kf-curve', b); let hd = null;
+    const ptOf = (ev) => { const r = svg.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * 220, (ev.clientY - r.top) / r.height * 150]; };
+    svg.addEventListener('pointerdown', (ev) => {
+      const t = kfTarget(); if (!t) return; const keys = kfSegKeys(t).keys;
+      if (!keys.length) return toast('Coloque o cursor entre dois keyframes para ajustar a curva');
+      const [px, py] = ptOf(ev), bz = keys[0].e === 'custom' && keys[0].bz ? keys[0].bz : KF_BZ[keys[0].e] || KF_BZ.inout;
+      const d1 = Math.hypot(px - kcX(bz[0]), py - kcY(bz[1])), d2 = Math.hypot(px - kcX(bz[2]), py - kcY(bz[3]));
+      commit(); hd = { h: d1 <= d2 ? 1 : 2, keys, bz: bz.slice() };
+      svg.setPointerCapture(ev.pointerId); ev.preventDefault(); move(ev);
+    });
+    const move = (ev) => {
+      if (!hd) return; const [px, py] = ptOf(ev);
+      const x = clamp((px - 20) / 180, 0, 1), y = clamp((kcY(0) - py) / (kcY(0) - kcY(1)), -0.33, 1.33);
+      if (hd.h === 1) { hd.bz[0] = x; hd.bz[1] = y; } else { hd.bz[2] = x; hd.bz[3] = y; }
+      const bz = hd.bz.map((v) => Math.round(v * 1000) / 1000);
+      hd.keys.forEach((k) => { k.e = 'custom'; k.bz = bz.slice(); });
+      kfSync(); draw();
+    };
+    svg.addEventListener('pointermove', move);
+    const up = () => { if (hd) { hd = null; renderTimeline(); saveSoon(); } };
+    svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
     $('#kf-delhere', b).onclick = () => {
       const t = kfTarget(); if (!t) return; const s = kfSrcNow(t);
       if (!t.props.some((p) => kfKeyAt(t.o, p, s))) return toast('Não há keyframe neste ponto');
@@ -1605,8 +1722,33 @@ function kfSync() {
     const kb = b.querySelector(`[data-kb="${p}"]`), at = kfKeyAt(T.o, p, s);
     if (kb) { kb.className = 'kfb' + (at ? ' on' : hasKf(T.o, p) ? ' has' : ''); kb.innerHTML = ic(at ? 'keyFill' : 'key'); }
   }
-  const keys = T.props.map((p) => kfKeyAt(T.o, p, s)).filter(Boolean), cur = keys[0]?.e || prefs.kfEase || 'inout';
+  const seg = kfSegKeys(T), k0 = seg.keys[0], cur = k0?.e || prefs.kfEase || 'inout';
   b.querySelectorAll('[data-ke]').forEach((el) => el.classList.toggle('on', el.dataset.ke === cur));
+  const sg = $('#kf-seg', b); if (sg) sg.textContent = seg.keys.length ? `${(seg.a - T.a).toFixed(2)}s → ${(seg.b - T.a).toFixed(2)}s` : '(precisa de 2 keyframes)';
+  // desenho da curva
+  const fn = k0 ? kfEaseFn(k0) : KF_EASE[cur] || ease, bz = k0?.e === 'custom' && k0.bz ? k0.bz : KF_BZ[cur] || KF_BZ.inout;
+  let d = ''; for (let i = 0; i <= 60; i++) { const p = i / 60; d += (i ? 'L' : 'M') + kcX(p).toFixed(1) + ' ' + kcY(fn(p)).toFixed(1); }
+  const set = (id, at) => { const el = $(id, b); if (el) for (const [k, v] of Object.entries(at)) el.setAttribute(k, v); };
+  set('#kc-path', { d });
+  const custom = cur === 'custom';
+  set('#kc-h1', { cx: kcX(bz[0]), cy: kcY(bz[1]), opacity: custom ? 1 : 0.45 }); set('#kc-h2', { cx: kcX(bz[2]), cy: kcY(bz[3]), opacity: custom ? 1 : 0.45 });
+  set('#kc-l1', { x1: 20, y1: kcY(0), x2: kcX(bz[0]), y2: kcY(bz[1]), opacity: custom ? 1 : 0.35 }); set('#kc-l2', { x1: 200, y1: kcY(1), x2: kcX(bz[2]), y2: kcY(bz[3]), opacity: custom ? 1 : 0.35 });
+  const svg = $('#kf-curve', b); if (svg) svg.classList.toggle('off', !seg.keys.length);
+}
+// posição no desenho da curva: x 0–1 → 20–200; valor -0.33–1.33 cabe no desenho (folga para o pico)
+const kcX = (p) => 20 + p * 180, kcY = (v) => 118 - v * 86;
+// keyframes que comandam o trecho do cursor (a curva vale do keyframe da esquerda até o próximo)
+function kfSegKeys(T) {
+  const s = kfSrcNow(T), keys = []; let a = null, bb = null;
+  for (const p of T.props) {
+    const ks = T.o.kf?.[p]; if (!ks || ks.length < 2) continue;
+    let i = ks.findIndex((k) => Math.abs(k.t - s) < KF_TOL);
+    if (i < 0) { i = ks.findLastIndex((k) => k.t < s); if (i < 0 || i >= ks.length - 1) continue; }
+    else if (i === ks.length - 1) i--;
+    keys.push(ks[i]);
+    if (a == null) { a = T.tl(ks[i].t); bb = T.tl(ks[i + 1].t); }
+  }
+  return { keys, a, b: bb };
 }
 
 let sfxIndex = null, sfxPrev = null;
@@ -2249,11 +2391,17 @@ function bindDrag(el, selType, selId, ops) {
   const begin = (x, target) => {
     if (E.playing || E.exporting) return false;
     const mode = target?.classList?.contains('lh') ? (target.classList.contains('l') ? 'l' : 'r') : 'm';
-    st = { x0: x, mode, before: snap(), moved: false, pps: S.pps, T: total() };
+    st = { x0: x, mode, before: snap(), moved: false, pps: S.pps, T: total(), pts: snapPoints(selType, selId) };
     ops.start(st);
     return true;
   };
-  const snapT = (t) => { for (const p of [0, st.T, S.t]) if (Math.abs(t - p) * st.pps < 10) return p; return t; };
+  // ímã: cortes, começo/fim de clipes, legendas, camadas, áudios e a agulha
+  const snapT = (t) => {
+    let best = null, bd = 14 / st.pps;
+    for (const p of st.pts) { const d = Math.abs(t - p); if (d < bd) { bd = d; best = p; } }
+    if (best == null) { snapGuide(null); return t; }
+    snapGuide(best); return best;
+  };
   const mv = (x) => {
     if (!st) return;
     if (!st.moved && Math.abs(x - st.x0) < 3) return;
@@ -2261,7 +2409,7 @@ function bindDrag(el, selType, selId, ops) {
     if (!E.playing) draw();
   };
   const finish = () => {
-    clearTimeout(lp); lp = null; el.classList.remove('lift');
+    clearTimeout(lp); lp = null; el.classList.remove('lift'); snapGuide(null);
     if (!st) return;
     const s0 = st; st = null;
     if (s0.moved) { el._dragged = true; ops.end?.(s0); pushHist(s0.before); refresh(); saveSoon(); setTimeout(() => (el._dragged = false), 120); }
@@ -2278,7 +2426,7 @@ function bindDrag(el, selType, selId, ops) {
     const t0 = e.touches[0];
     if (isSel()) { if (begin(t0.clientX, e.target)) e.preventDefault(); return; }
     p0 = [t0.clientX, t0.clientY]; clearTimeout(lp);
-    lp = setTimeout(() => { lp = null; markSel(); if (begin(p0[0], el)) el.classList.add('lift'); }, 300);
+    lp = setTimeout(() => { lp = null; markSel(); if (begin(p0[0], el)) el.classList.add('lift'); }, 220);
   }, { passive: false });
   el.addEventListener('touchmove', (e) => {
     const t = e.touches[0];
@@ -2295,6 +2443,22 @@ function bindDrag(el, selType, selId, ops) {
     const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); finish(); };
     addEventListener('mousemove', mm); addEventListener('mouseup', mu);
   });
+}
+// pontos onde o ímã prende (menos o próprio item arrastado)
+function snapPoints(selType, selId) {
+  const L = layout(), pts = [0, total(), S.t];
+  for (const r of L) pts.push(r.start, r.end);
+  for (const sp of capSpans(L)) if (!(selType === 'caption' && sp.cap.id === selId)) pts.push(sp.start, sp.end);
+  for (const x of S.layers) if (!(selType === 'layer' && x.id === selId)) pts.push(x.start, x.start + lspan(x));
+  for (const a of S.audios) if (!(selType === 'audio' && a.id === selId)) pts.push(a.start, a.start + (a.out - a.in));
+  return [...new Set(pts.map((p) => Math.round(p * 1000) / 1000))];
+}
+// linha que aparece quando o ímã prende
+function snapGuide(t) {
+  let g = $('#snap-guide');
+  if (t == null) { if (g) g.style.display = 'none'; return; }
+  if (!g) { g = document.createElement('div'); g.id = 'snap-guide'; inner.appendChild(g); }
+  g.style.display = 'block'; g.style.left = (half() + t * S.pps) + 'px';
 }
 const addHandles = (el) => el.insertAdjacentHTML('beforeend', '<i class="lh l"></i><i class="lh r"></i>');
 // camadas, ajuste e trilhas de áudio (têm início próprio na linha do tempo)
@@ -2324,12 +2488,15 @@ function clipOps(el, r, h) {
   const c = r.clip, dur = media.get(c.mediaId)?.duration ?? Infinity;
   return {
     start: (st) => { st.o = { in: c.in, out: c.out }; },
-    move: (st, dt) => {
+    move: (st, dt, snapT) => {
       const pps = st.pps;
       const k = spd(c);
       if (st.mode === 'l') c.in = clamp(st.o.in + dt * k, 0, st.o.out - 0.2);
-      else if (st.mode === 'r') c.out = clamp(st.o.out + dt * k, st.o.in + 0.2, dur);
-      else { el.style.transform = `translateX(${dt * pps}px)`; el.style.zIndex = 6; st.dt = dt; return; }
+      else if (st.mode === 'r') {
+        const me = layout().find((x) => x.clip.id === c.id), endT = snapT(me.start + (st.o.out - c.in) / k + dt);
+        c.out = clamp(c.in + (endT - me.start) * k, st.o.in + 0.2, dur);
+      }
+      else { reorderMove(st, el, c, st.x0 + dt * pps); return; }
       el.style.width = Math.max(3, clipLen(c) * pps - 2) + 'px';
     },
     end: (st) => {
@@ -2338,23 +2505,48 @@ function clipOps(el, r, h) {
         S.zooms = S.zooms.map((z) => (z.clipId === c.id ? { ...z, off: z.off - d } : z)).filter((z) => z.clipId !== c.id || z.off >= -0.01).map((z) => (z.clipId === c.id && z.off < 0 ? { ...z, off: 0 } : z));
       } else if (st.mode === 'r') {
         S.zooms = S.zooms.filter((z) => z.clipId !== c.id || z.off < clipLen(c));
-      } else if (st.dt) {
-        const lay = layout(), me = lay.find((x) => x.clip.id === c.id); if (!me) return;
-        const center = me.start + st.dt + (me.end - me.start) / 2;
-        const others = lay.filter((x) => x.clip.id !== c.id);
-        const idx = others.filter((x) => (x.start + x.end) / 2 < center).length;
-        S.clips = others.map((x) => x.clip); S.clips.splice(idx, 0, c);
+      } else if (st.ro) {
+        const idx = st.ro.idx; st.ro.box.remove(); el.style.opacity = '';
+        const others = S.clips.filter((x) => x !== c); others.splice(idx, 0, c); S.clips = others;
+        const r2 = layout().find((x) => x.clip.id === c.id); if (r2) S.t = r2.start;
       }
     },
   };
+}
+// mudar a ordem dos clipes: todos viram miniaturas do mesmo tamanho e o clipe arrastado entra onde soltar
+function reorderMove(st, el, c, px) {
+  snapGuide(null);
+  if (!st.ro) {
+    const tr = $('#track-video').getBoundingClientRect(), n = S.clips.length, i0 = S.clips.indexOf(c);
+    const W = clamp(Math.floor((innerWidth - 40) / n) - 4, 22, 64), G = 4;
+    const box = document.createElement('div'); box.className = 'reorder';
+    box.style.top = (tr.top - 6) + 'px'; box.style.height = (tr.height + 12) + 'px';
+    const mk = (cl) => { const d = document.createElement('div'); d.className = 'ro-mini'; d.style.width = W + 'px'; const m = media.get(cl.mediaId); if (m?.thumb) d.style.backgroundImage = `url(${m.thumb})`; box.appendChild(d); return d; };
+    const others = S.clips.filter((x) => x !== c).map((cl) => mk(cl)), me = mk(c); me.classList.add('drag');
+    document.body.appendChild(box); el.style.opacity = '0.25';
+    // a fileira começa de forma que a miniatura arrastada fique sob o dedo
+    let rowL = st.x0 - (i0 * (W + G) + W / 2);
+    rowL = clamp(rowL, Math.min(8, innerWidth - n * (W + G) - 8), Math.max(8, innerWidth - n * (W + G) - 8));
+    st.ro = { box, others, me, W, G, rowL, idx: i0, n };
+  }
+  const R = st.ro, slot = R.W + R.G;
+  R.idx = clamp(Math.round((px - R.rowL - R.W / 2) / slot), 0, R.n - 1);
+  R.others.forEach((d, j) => { d.style.left = (R.rowL + (j < R.idx ? j : j + 1) * slot) + 'px'; });
+  R.me.style.left = (px - R.W / 2) + 'px';
 }
 // blocos de legenda (tempo no vídeo de origem)
 function capOps(el, sp, h) {
   const cap = sp.cap;
   return {
     start: (st) => { st.o = { start: cap.start, end: cap.end }; },
-    move: (st, dt) => {
-      const o = st.o, pps = st.pps, k = sp.k || 1; dt *= k; // dt chega em tempo de linha do tempo; a legenda guarda tempo do arquivo
+    move: (st, dt, snapT) => {
+      const o = st.o, pps = st.pps, k = sp.k || 1;
+      // ímã: começo/fim do bloco prendem nos cortes, nas camadas e na agulha
+      const len = sp.end - sp.start;
+      if (st.mode === 'l') dt = snapT(sp.start + dt) - sp.start;
+      else if (st.mode === 'r') dt = snapT(sp.end + dt) - sp.end;
+      else { const a = snapT(sp.start + dt); if (a !== sp.start + dt) dt = a - sp.start; else { const e = snapT(sp.end + dt); dt = e - sp.end; } }
+      void len; dt *= k; // dt chega em tempo de linha do tempo; a legenda guarda tempo do arquivo
       if (st.mode === 'l') cap.start = clamp(o.start + dt, 0, o.end - 0.1);
       else if (st.mode === 'r') cap.end = Math.max(o.start + 0.1, o.end + dt);
       else { const d = Math.max(-o.start, dt); cap.start = o.start + d; cap.end = o.end + d; }
@@ -3081,10 +3273,27 @@ async function transcribeAll(st) {
 
 // ---------- Ajuste de cor (brilho, contraste, saturação, matiz verde↔roxo, vinheta preta/branca, borda desfocada) via WebGL ----------
 // color = { b, c, s, h (-100..100), v: vinheta 0..100, vw: vinheta branca, e: borda desfocada 0..100 }
-function hasColor(c) { return !!c && !!(c.b || c.c || c.s || c.h || c.v || c.e); }
+// granulado de filme: g = quantidade 0..100, gs = tamanho do grão 0..100, gf = suavidade 0..100 (grão macio, com um toque de desfoque)
+function hasColor(c) { return !!c && !!(c.b || c.c || c.s || c.h || c.v || c.e || c.g); }
+var grainT = 0; // tempo do quadro sendo desenhado: o grão muda 24 vezes por segundo, como na película
+// referências de película (grão macio, nunca "chiado digital")
+const GRAIN_PRESETS = [
+  { id: 'fino', name: '35mm fino', ref: 'tipo Kodak Portra 400', g: 22, gs: 25, gf: 70 },
+  { id: 'cinema', name: 'Cinema', ref: 'tipo Kodak Vision3 500T', g: 34, gs: 40, gf: 62 },
+  { id: '16mm', name: '16mm', ref: 'tipo documentário em 16mm', g: 48, gs: 58, gf: 55 },
+  { id: 'super8', name: 'Super 8', ref: 'tipo filme caseiro Super 8', g: 64, gs: 80, gf: 48 },
+];
 var glPool = new Map();
 const VS = 'attribute vec2 p;uniform vec4 rect;varying vec2 uv;void main(){uv=p;vec2 q=rect.xy+p*rect.zw;gl_Position=vec4(q.x*2.0-1.0,1.0-q.y*2.0,0.0,1.0);}';
-const FS = `precision mediump float;varying vec2 uv;uniform sampler2D tex;uniform vec4 adj;uniform vec4 fx;uniform vec4 scr;
+const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 uv;uniform sampler2D tex;uniform vec4 adj;uniform vec4 fx;uniform vec4 scr;uniform vec4 gr;
+float hsh(vec2 p){ p=fract(p*vec2(0.1031,0.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
+float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hsh(i),hsh(i+vec2(1.0,0.0)),f.x),mix(hsh(i+vec2(0.0,1.0)),hsh(i+vec2(1.0,1.0)),f.x),f.y); }
 void main(){
   // distância do centro da TELA (0 no centro, 1 nos cantos): vinheta e borda seguem a tela, não o vídeo
   vec2 d=(gl_FragCoord.xy/scr.xy-0.5)*2.0; float r=length(d)*0.7071;
@@ -3106,6 +3315,15 @@ void main(){
   c=mix(vec3(l),c,1.0+adj.z);
   c+=adj.w*vec3(0.08,-0.12,0.11);
   if(fx.x>0.0){ float v=smoothstep(0.32,1.08,r); c=mix(c,vec3(fx.y),clamp(v*v*(1.6-0.6*v)*fx.x*1.25,0.0,1.0)); }
+  if(gr.x>0.0){
+    // granulado de película: ruído macio (interpolado) em 2 camadas, mais forte nos meios-tons, quase sem cor
+    vec2 q=gl_FragCoord.xy*(1080.0/scr.x)/gr.y+vec2(mod(gr.z*37.17,211.0),mod(gr.z*91.73,197.0));
+    float lo=vn(q)-0.5, hi=vn(q*2.07+17.3)-0.5;
+    float n=mix(lo*0.55+hi*0.45, lo*0.85+hi*0.15, gr.w)*(1.35-0.45*gr.w);
+    float l=dot(c,vec3(0.2126,0.7152,0.0722)), w=mix(0.35,1.0,clamp(4.0*l*(1.0-l),0.0,1.0));
+    c+=n*gr.x*0.30*w;
+    c+=(vec3(vn(q+5.1),vn(q+9.7),vn(q+13.3))-0.5)*gr.x*0.035*w;
+  }
   gl_FragColor=vec4(clamp(c,0.0,1.0),1.0);
 }`;
 function glFor(W, H) {
@@ -3124,7 +3342,7 @@ function glFor(W, H) {
       const ap = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
       const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
       [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
-      g = { gl, cv, uRect: gl.getUniformLocation(pr, 'rect'), uAdj: gl.getUniformLocation(pr, 'adj'), uFx: gl.getUniformLocation(pr, 'fx'), uScr: gl.getUniformLocation(pr, 'scr') };
+      g = { gl, cv, uRect: gl.getUniformLocation(pr, 'rect'), uAdj: gl.getUniformLocation(pr, 'adj'), uFx: gl.getUniformLocation(pr, 'fx'), uScr: gl.getUniformLocation(pr, 'scr'), uGr: gl.getUniformLocation(pr, 'gr') };
     }
   } catch (e) { console.warn('ajuste de cor indisponível', e); g = null; }
   if (glPool.size >= 3) glPool.clear();
@@ -3142,6 +3360,8 @@ function colorPass(ctx, W, H, src, x, y, w, h, col) {
     gl.uniform4f(g.uAdj, (col.b || 0) / 100, (col.c || 0) / 100, (col.s || 0) / 100, (col.h || 0) / 100);
     gl.uniform4f(g.uFx, (col.v || 0) / 100, col.vw ? 1 : 0, (col.e || 0) / 100, 0);
     gl.uniform4f(g.uScr, W, H, W / Math.max(1, w), W / Math.max(1, h));   // zw: quanto 1 largura de tela vale na textura
+    // grão: tamanho de ~1,1 a 4,2 px (em tela de 1080), muda a cada 1/24 s
+    gl.uniform4f(g.uGr, (col.g || 0) / 100, 1.1 + (col.gs ?? 35) / 100 * 3.1, Math.floor(grainT * 24) % 240, (col.gf ?? 60) / 100);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     ctx.drawImage(cv, 0, 0, W, H);
     return true;
@@ -3171,6 +3391,12 @@ function openColor(kind, id) {
     ${rangeRow('cv', 'Vinheta', 0, 100, 1, col.v || 0, (v) => Math.round(v), 0)}
     <div class="chips"><button class="chip ${!col.vw ? 'on' : ''}" data-vw="0">Vinheta preta</button><button class="chip ${col.vw ? 'on' : ''}" data-vw="1">Vinheta branca</button></div>
     ${rangeRow('ce', 'Borda desfocada', 0, 100, 1, col.e || 0, (v) => Math.round(v), 0)}
+    <div class="sec">Granulado de filme</div>
+    <div class="chips">${GRAIN_PRESETS.map((p) => `<button class="chip" data-gp="${p.id}" title="${p.ref}">${p.name}</button>`).join('')}</div>
+    ${rangeRow('cg', 'Granulado', 0, 100, 1, col.g || 0, (v) => Math.round(v), 0)}
+    ${rangeRow('cgs', 'Tamanho do grão', 0, 100, 1, col.gs ?? 35, (v) => Math.round(v), 35)}
+    ${rangeRow('cgf', 'Suavidade', 0, 100, 1, col.gf ?? 60, (v) => Math.round(v), 60)}
+    <p class="note">35mm fino: tipo Kodak Portra 400 · Cinema: tipo Kodak Vision3 500T · 16mm: documentário · Super 8: filme caseiro. Dê play para ver o grão se mexer.</p>
     <div class="chips"><button class="chip" id="c-reset">Zerar ajustes</button></div>
     <p class="note">Toque duas vezes num controle para voltar a zero. ${kind === 'clip' ? 'Vale só para este clipe.' : 'Vale para tudo abaixo dela (vídeo e camadas), no trecho que ela ocupa na linha do tempo. A legenda não muda.'}</p>`,
   (b) => {
@@ -3178,12 +3404,16 @@ function openColor(kind, id) {
       cb: { set: (v) => (col.b = v), fmt: sg }, cc: { set: (v) => (col.c = v), fmt: sg },
       cs: { set: (v) => (col.s = v), fmt: sg }, ch: { set: (v) => (col.h = v), fmt: tint },
       cv: { set: (v) => (col.v = v), fmt: (v) => Math.round(v) }, ce: { set: (v) => (col.e = v), fmt: (v) => Math.round(v) },
+      cg: { set: (v) => (col.g = v), fmt: (v) => Math.round(v) }, cgs: { set: (v) => (col.gs = v), fmt: (v) => Math.round(v) }, cgf: { set: (v) => (col.gf = v), fmt: (v) => Math.round(v) },
+    });
+    b.querySelectorAll('[data-gp]').forEach((el) => el.onclick = () => {
+      const p = GRAIN_PRESETS.find((x) => x.id === el.dataset.gp); commit(); Object.assign(col, { g: p.g, gs: p.gs, gf: p.gf }); draw(); openColor(kind, id);
     });
     b.querySelectorAll('[data-vw]').forEach((el) => el.onclick = () => {
       commit(); col.vw = el.dataset.vw === '1'; if (!col.v) col.v = 45;
       b.querySelectorAll('[data-vw]').forEach((x) => x.classList.toggle('on', x === el)); draw(); openColor(kind, id);
     });
-    $('#c-reset', b).onclick = () => { commit(); Object.assign(col, { b: 0, c: 0, s: 0, h: 0, v: 0, vw: false, e: 0 }); refresh(); openColor(kind, id); };
+    $('#c-reset', b).onclick = () => { commit(); Object.assign(col, { b: 0, c: 0, s: 0, h: 0, v: 0, vw: false, e: 0, g: 0 }); refresh(); openColor(kind, id); };
   });
 }
 
