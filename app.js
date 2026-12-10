@@ -651,10 +651,14 @@ function draw() {
   const st = syncVideos(S.t); syncLayers(S.t);
   render(pctx, pv.width, pv.height, S.t, st, true);
 }
+// layout deitado: vídeo à direita, ferramentas à esquerda (mesma regra do styles.css)
+const DEITADO = matchMedia('(orientation: landscape) and (min-width: 640px)');
 function sizePreview() {
   const a = S.aspect || 9 / 16;
   // em tela cheia a prévia fica com mais resolução (até 1080 no lado menor)
-  const B = FSP.on ? Math.min(1080, Math.round(540 * clamp(window.devicePixelRatio || 1, 1, 2))) : 540;
+  // na tela deitada (computador, tablet ou celular na horizontal) a prévia é grande: mais resolução para ver cor e detalhe
+  const B = FSP.on || DEITADO.matches ? Math.min(1080, Math.round(540 * clamp(window.devicePixelRatio || 1, 1, 2))) : 540;
+  document.documentElement.style.setProperty('--pv-ar', String(a));
   const W = a < 1 ? B : Math.round(B * a), H = a < 1 ? Math.round(B / a) : B;
   if (pv.width !== W || pv.height !== H) { pv.width = W; pv.height = H; }
 }
@@ -4137,7 +4141,7 @@ function projetoObj() {
     media: [...media.values()].filter((m) => used.has(m.id)).map(({ url, ...m }) => m),
     images: [...images.values()].filter((im) => S.layers.some((l) => l.srcId === im.id)).map(({ id, name, w, h }) => ({ id, name, w, h })),
     buffers: [...buffers.entries()].filter(([id]) => usedBuf.has(id)).map(([id, b]) => ({ id, name: b.name, fileKey: b.fileKey })),
-    galeria, versoes,
+    galeria, versoes, usoIA,
   };
 }
 // arquivos (no aparelho) que este projeto usa: apagados junto quando o projeto é apagado
@@ -4148,6 +4152,7 @@ const dbDel = (k) => dbOp('readwrite', (s) => s.delete(k)).catch(() => {});
 // Cada exportação guarda uma cópia do estado (só a edição, não os vídeos: poucos KB). Dá para voltar a qualquer uma,
 // mesmo dias depois. Guarda as 12 mais recentes. O desfazer/refazer continua só durante a sessão.
 let versoes = [];
+let usoIA = [];   // tokens que cada "Editar com IA" gastou neste vídeo: [{ em, total, entrada, saida, cache_leitura, cache_escrita, custo_usd }]
 const MAX_VERSOES = 12;
 function salvarVersao(nome) {
   if (!S.clips.length) return;
@@ -4182,7 +4187,7 @@ async function restoreProject() {
     S.layers = S.layers.filter((l) => (l.kind === 'adjust' || l.kind === 'text' ? true : l.kind === 'image' ? images.has(l.srcId) : media.has(l.srcId)));
     S.clips = S.clips.filter((c) => media.has(c.mediaId));
     S.audios = S.audios.filter((a) => buffers.has(a.bufferId));
-    S.words = p.words || {}; S.aspect = p.aspect; S.t = clamp(p.t || 0, 0, total()); galeria = p.galeria || null; versoes = p.versoes || [];
+    S.words = p.words || {}; S.aspect = p.aspect; S.t = clamp(p.t || 0, 0, total()); galeria = p.galeria || null; versoes = p.versoes || []; usoIA = p.usoIA || [];
     toast('Projeto aberto', 1200);
   } catch (e) { console.error(e); toast('Não consegui restaurar o projeto anterior', 2500); }
   refresh();
@@ -4192,7 +4197,7 @@ async function newProject() {
   else if (S.clips.length && !confirm('Este projeto não está na galeria e será apagado. Continuar?')) return;
   const solto = !galeria && S.clips.length ? arquivosDo(projetoObj()) : [];
   sessionStorage.removeItem('editando');
-  pause(); galeria = null; versoes = []; S.clips = []; S.audios = []; S.layers = []; S.zooms = []; images.forEach((im) => URL.revokeObjectURL(im.url)); images.clear(); stills.clear(); S.captions = []; S.words = {}; S.aspect = null; S.t = 0; S.sel = null; S.origVolume = 1;
+  pause(); galeria = null; versoes = []; usoIA = []; S.clips = []; S.audios = []; S.layers = []; S.zooms = []; images.forEach((im) => URL.revokeObjectURL(im.url)); images.clear(); stills.clear(); S.captions = []; S.words = {}; S.aspect = null; S.t = 0; S.sel = null; S.origVolume = 1;
   media.forEach((m) => URL.revokeObjectURL(m.url)); media.clear(); buffers.clear(); hist.past = []; hist.future = [];
   pool.forEach((v) => { v._clipId = null; v._url = null; v.removeAttribute('src'); v.load(); });
   clearTimeout(saveTimer); await dbDel('project'); for (const k of solto) await dbDel(k);
@@ -4347,6 +4352,7 @@ $('#file-video').onchange = (e) => { const f = [...e.target.files]; e.target.val
 $('#file-layer').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importLayers(f); };
 $('#file-audio').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) addAudioFromFile(f); };
 window.addEventListener('resize', () => renderTimeline());
+DEITADO.addEventListener?.('change', () => { sizePreview(); draw(); if (document.body.classList.contains('sheet-open')) syncSheetH(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && E.playing && !E.exporting) pause(); if (document.hidden) saveProject(); });
 document.fonts.ready.then(draw);
 ensureFonts().then(draw);
@@ -4738,6 +4744,7 @@ async function openIA() {
     if (!info.ativa) { est.className = 'ia-estado config'; est.innerHTML = `<b>IA em configuração.</b> O botão será liberado em breve. Seus créditos: ${info.creditos}.`; btn.textContent = 'IA em configuração'; return; }
     if (info.creditos < info.custo) { est.className = 'ia-estado erro'; est.textContent = `Sem créditos de IA (você tem ${info.creditos}, precisa de ${info.custo}).`; btn.textContent = 'Sem créditos'; return; }
     est.className = 'ia-estado ok'; est.textContent = `IA pronta · você tem ${info.creditos} crédito(s) · cada edição usa ${info.custo}.`;
+    if (usoIA.length) est.textContent += ` · Este vídeo já usou ${fmtTokens(usoIA.reduce((a, x) => a + (x.total || 0), 0))} tokens em ${usoIA.length} edição(ões).`;
     btn.textContent = `Editar com IA (${info.custo} crédito${info.custo > 1 ? 's' : ''})`; btn.disabled = !!falta.length;
     btn.onclick = async () => {
       if (semTranscricao().length) return toast('Gere a legenda primeiro', 2500);
@@ -4745,8 +4752,9 @@ async function openIA() {
       try {
         const r = await pedirReceita(F);
         const resumo = await aplicarReceita(r.receita, F);
+        if (r.uso) { usoIA.push({ em: Date.now(), ...r.uso }); saveSoon(); console.info('Editar com IA · tokens deste vídeo', r.uso); }
         conta.perfil(true).catch(() => {});
-        closeSheet(); toast(`Pronto! ${resumo} · ${r.creditos} crédito(s) restante(s)`, 5000);
+        closeSheet(); toast(`Pronto! ${resumo} · ${r.creditos} crédito(s) restante(s)${r.uso ? ` · ${fmtTokens(r.uso.total)} tokens` : ''}`, 6000);
       } catch (e) {
         btn.disabled = false; btn.textContent = 'Tentar de novo';
         est.className = 'ia-estado ' + (e.codigo === 'ia_em_configuracao' ? 'config' : 'erro'); est.textContent = e.message;
@@ -4772,6 +4780,8 @@ async function quadrosDoVideo() {
   }
   return out;
 }
+// 123456 → "123,5 mil"; 1234567 → "1,23 mi"
+function fmtTokens(n) { n = +n || 0; return n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : n >= 1e3 ? (n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(n); }
 async function pedirReceita(F) {
   const A = window.__agente, P = A.palavras();
   const nome = (m) => media.get(m)?.name || m;

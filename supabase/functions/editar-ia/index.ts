@@ -4,13 +4,15 @@
 // Créditos só são debitados depois que a receita volta.
 //
 // GET  → { ativa, custo, creditos }   (o app mostra o estado antes de enviar)
-// POST → { receita, creditos }        ou { codigo, mensagem } em caso de erro
+// POST → { receita, creditos, uso }  (uso = tokens deste vídeo e custo estimado; também vai para a tabela uso_ia) ou { codigo, mensagem } em caso de erro
 // Sem o segredo ANTHROPIC_API_KEY responde { codigo: "ia_em_configuracao" }.
 import Anthropic from "npm:@anthropic-ai/sdk@0.71.0";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const CUSTO = Number(Deno.env.get("CUSTO_IA") ?? "1") || 1;
 const MODELO = "claude-opus-5-5";
+// preço de tabela do Claude Opus 5.5 (US$ por 1 milhão de tokens), só para estimar o custo de cada vídeo
+const PRECO = { entrada: 4, saida: 20, cache_leitura: 0.2, cache_escrita: 5 };
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -222,14 +224,39 @@ Deno.serve(async (req) => {
     if (e instanceof Anthropic.APIError) return json(502, { codigo: "ia_erro", mensagem: "A IA falhou (" + e.status + "). Nenhum crédito foi gasto." });
     return json(502, { codigo: "ia_erro", mensagem: "A IA não respondeu. Nenhum crédito foi gasto." });
   }
+  // ---------- quantos tokens este vídeo usou (grava sempre que a IA respondeu) ----------
+  const us: any = msg.usage ?? {};
+  const uso = {
+    modelo: (msg as any).model ?? MODELO,
+    entrada: us.input_tokens ?? 0, saida: us.output_tokens ?? 0,
+    cache_leitura: us.cache_read_input_tokens ?? 0, cache_escrita: us.cache_creation_input_tokens ?? 0,
+    total: 0, custo_usd: 0,
+  };
+  uso.total = uso.entrada + uso.saida + uso.cache_leitura + uso.cache_escrita;
+  uso.custo_usd = +((uso.entrada * PRECO.entrada + uso.saida * PRECO.saida + uso.cache_leitura * PRECO.cache_leitura + uso.cache_escrita * PRECO.cache_escrita) / 1e6).toFixed(5);
+  const registrar = async (ok: boolean, creditos: number) => {
+    const chaveServico = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!chaveServico) return;
+    try {
+      const adm = createClient(Deno.env.get("SUPABASE_URL")!, chaveServico, { auth: { persistSession: false, autoRefreshToken: false } });
+      await adm.from("uso_ia").insert({
+        user_id: u.user.id, modelo: uso.modelo, ok, creditos,
+        entrada: uso.entrada, saida: uso.saida, cache_leitura: uso.cache_leitura, cache_escrita: uso.cache_escrita, custo_usd: uso.custo_usd,
+        duracao_bruta_s: Number(pedido.duracao_bruta) || null, palavras: pedido.transcricao.split("\n").length,
+        quadros: quadros.length, referencias: refs.length,
+      });
+    } catch (e) { console.error("uso_ia", e); }  // o registro nunca derruba a edição
+  };
+  if (msg.stop_reason !== "end_turn" && msg.stop_reason !== "stop_sequence") { await registrar(false, 0); }
   if (msg.stop_reason === "refusal") return json(422, { codigo: "recusa", mensagem: "A IA não aceitou editar este conteúdo. Nenhum crédito foi gasto." });
   if (msg.stop_reason === "max_tokens") return json(502, { codigo: "ia_erro", mensagem: "A receita veio incompleta. Nenhum crédito foi gasto." });
   const texto = msg.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
   let receita;
-  try { receita = JSON.parse(texto); } catch { return json(502, { codigo: "ia_erro", mensagem: "A receita veio com defeito. Nenhum crédito foi gasto." }); }
+  try { receita = JSON.parse(texto); } catch { await registrar(false, 0); return json(502, { codigo: "ia_erro", mensagem: "A receita veio com defeito. Nenhum crédito foi gasto." }); }
 
   // ---------- só agora debita ----------
   const { data: saldo, error: ge } = await sb.rpc("gastar_creditos", { qtd: CUSTO });
   if (ge) return json(402, { codigo: "sem_creditos", mensagem: "Sem créditos de IA." });
-  return json(200, { receita, creditos: saldo, uso: { entrada: msg.usage.input_tokens, saida: msg.usage.output_tokens, cache: msg.usage.cache_read_input_tokens ?? 0 } });
+  await registrar(true, CUSTO);
+  return json(200, { receita, creditos: saldo, uso });
 });
