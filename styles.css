@@ -764,3 +764,6 @@ input, textarea, select { font-size: max(16px, 1em); }
 /* com o painel aberto, folga entre os botões da reprodução (tela cheia) e o X do painel, e X maior para o dedo */
 body.sheet-open #transport { padding-bottom: 16px; }
 .sheet-head .icon { width: 40px; height: 40px; }
+/* segurar o clipe para mudar a ordem: uma barra enche em 1 s; quando completa, o clipe "levanta" e dá para arrastar */
+.clip.hold::before, .aud.hold::before { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); animation: holdFill 1s linear forwards; z-index: 4; pointer-events: none; }
+@keyframes holdFill { to { transform: scaleX(1); } }

@@ -2505,23 +2505,51 @@ function bindDrag(el, selType, selId, ops) {
     el.classList.add('sel'); renderToolbar();
     try { navigator.vibrate?.(15); } catch {}
   };
+  // mudar a ordem dos clipes pede toque longo (ops.hold ms) no meio do clipe; as bordas (aparar) continuam na hora
+  const holdMode = (target) => ops.hold && !target?.classList?.contains('lh');
+  const holdOff = () => { clearTimeout(lp); lp = null; el.classList.remove('hold'); };
   el.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) { finish(); return; }
     const t0 = e.touches[0];
+    if (holdMode(e.target)) {
+      if (E.playing || E.exporting) return;
+      p0 = [t0.clientX, t0.clientY]; holdOff(); el.classList.add('hold');
+      lp = setTimeout(() => {
+        lp = null; el.classList.remove('hold'); markSel();
+        if (begin(p0[0], el)) { el.classList.add('lift'); try { navigator.vibrate?.(30); } catch {} toast('Arraste para mudar a ordem', 1200); }
+      }, ops.hold);
+      return; // sem preventDefault: até segurar o tempo todo, arrastar só rola a linha do tempo
+    }
     if (isSel()) { if (begin(t0.clientX, e.target)) e.preventDefault(); return; }
     p0 = [t0.clientX, t0.clientY]; clearTimeout(lp);
     lp = setTimeout(() => { lp = null; markSel(); if (begin(p0[0], el)) el.classList.add('lift'); }, 220);
   }, { passive: false });
   el.addEventListener('touchmove', (e) => {
     const t = e.touches[0];
-    if (lp && p0 && Math.hypot(t.clientX - p0[0], t.clientY - p0[1]) > 8) { clearTimeout(lp); lp = null; } // é rolagem normal
+    if (lp && p0 && Math.hypot(t.clientX - p0[0], t.clientY - p0[1]) > 8) holdOff(); // é rolagem normal
     if (!st) return;
     e.preventDefault(); mv(t.clientX);
   }, { passive: false });
-  el.addEventListener('touchend', (e) => { const had = !!st; finish(); if (had) e.preventDefault(); }, { passive: false });
-  el.addEventListener('touchcancel', finish);
+  el.addEventListener('touchend', (e) => { holdOff(); const had = !!st; finish(); if (had) e.preventDefault(); }, { passive: false });
+  el.addEventListener('touchcancel', () => { holdOff(); finish(); });
   el.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || !begin(e.clientX, e.target)) return;
+    if (e.button !== 0) return;
+    if (holdMode(e.target)) {
+      // no computador também: segurar o clique antes de arrastar para mudar a ordem
+      if (E.playing || E.exporting) return;
+      const x0 = e.clientX, y0 = e.clientY; holdOff(); el.classList.add('hold');
+      const early = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) stop(); };
+      const stop = () => { holdOff(); removeEventListener('mousemove', early); removeEventListener('mouseup', stop); };
+      addEventListener('mousemove', early); addEventListener('mouseup', stop);
+      lp = setTimeout(() => {
+        stop(); markSel(); if (!begin(x0, el)) return; el.classList.add('lift'); toast('Arraste para mudar a ordem', 1200);
+        const mm = (ev) => mv(ev.clientX);
+        const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); finish(); };
+        addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+      }, ops.hold);
+      return;
+    }
+    if (!begin(e.clientX, e.target)) return;
     e.preventDefault();
     const mm = (ev) => { if (st && !st.moved && Math.abs(ev.clientX - st.x0) >= 3) markSel(); mv(ev.clientX); };
     const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); finish(); };
@@ -2567,10 +2595,12 @@ function spanOps(el, L, h, opt) {
     },
   };
 }
-// clipes do vídeo principal: bordas aparam, o meio muda a ordem
+// clipes do vídeo principal: bordas aparam, o meio muda a ordem (só depois de segurar o dedo por CLIP_HOLD_MS)
+const CLIP_HOLD_MS = 1000;
 function clipOps(el, r, h) {
   const c = r.clip, dur = media.get(c.mediaId)?.duration ?? Infinity;
   return {
+    hold: CLIP_HOLD_MS,
     start: (st) => { st.o = { in: c.in, out: c.out }; },
     move: (st, dt, snapT) => {
       const pps = st.pps;
