@@ -807,3 +807,19 @@ body.sem-projeto .home-nota { padding: 14px; }
   .feed { gap: 16px; padding: 0 24px; }
   .feed-col { gap: 18px; }
 }
+
+/* v51 — grade com todos os cartões do mesmo tamanho */
+.feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 10px; align-items: stretch; }
+.feed-abrir { aspect-ratio: 9 / 16; }
+.feed-novo { aspect-ratio: auto; height: 100%; min-height: 200px; }
+@media (min-width: 700px) { .feed { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 20px 16px; } }
+
+/* tela deitada (computador, tablet, celular na horizontal): a grade fica à esquerda e o espaço do vídeo,
+   à direita, mostra "Comece um projeto" como antes */
+@media (orientation: landscape) and (min-width: 640px) {
+  body.sem-projeto #app { display: grid; }
+  body.sem-projeto #stage { display: flex; }
+  body.sem-projeto #timeline { grid-area: auto; grid-column: 1; grid-row: 2 / 5; }
+  body.sem-projeto #toolbar { grid-area: toolbar; }
+  body.sem-projeto .feed-novo { display: none; }
+}

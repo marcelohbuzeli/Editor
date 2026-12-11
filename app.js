@@ -4532,18 +4532,13 @@ async function galeriaRenomear(id, titulo) {
   await sbReq('/rest/v1/projetos?on_conflict=owner,id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ id, data: { ...it, titulo } }) });
   if (galeria?.id === id) galeria.titulo = titulo;
 }
-// Tela inicial: sem projeto aberto, a galeria ocupa a tela toda em feed (estilo Pinterest, colunas que crescem
-// com a largura). O primeiro cartão é "Novo projeto".
-let homeItens = null, homeCarregando = false, homeCols = 0;
+// Tela inicial: galeria em grade (cartões do mesmo tamanho). No celular em pé ocupa a tela e o primeiro cartão é
+// "Novo projeto"; com a tela deitada fica à esquerda e o espaço do vídeo à direita mostra "Comece um projeto".
+let homeItens = null, homeCarregando = false;
 const dataBR = (iso) => iso ? new Date(iso).toLocaleDateString('pt-BR') : '';
 const homeNovo = () => `<button class="feed-novo" data-novo><span class="feed-novo-ic">${ic('plus')}</span><b>Novo projeto</b><span>Vídeos ou fotos da galeria</span></button>`;
-function homeColunas(el) { const w = el.clientWidth || innerWidth; return clamp(Math.floor(w / 180), 2, 6); }
-function homeFeed(el, cards) {
-  // distribui da esquerda para a direita, sempre na coluna mais baixa (pela proporção da miniatura)
-  const n = homeCols = homeColunas(el), cols = Array.from({ length: n }, () => ({ h: 0, html: [] }));
-  for (const c of cards) { const col = cols.reduce((a, b) => (b.h < a.h ? b : a)); col.html.push(c.html); col.h += c.h; }
-  return `<div class="feed" style="--cols:${n}">${cols.map((c) => `<div class="feed-col">${c.html.join('')}</div>`).join('')}</div>`;
-}
+// grade com todos os cartões do mesmo tamanho (as colunas crescem com a largura, pelo CSS)
+const homeFeed = (el, cards) => `<div class="feed">${cards.map((c) => c.html).join('')}</div>`;
 async function renderHome() {
   const el = $('#home'); if (!el) return;
   const bind = () => {
@@ -4552,7 +4547,7 @@ async function renderHome() {
     el.querySelectorAll('[data-mais]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); homeOpcoes(homeItens.find((i) => i.id === b.dataset.mais)); });
     el.querySelectorAll('.feed-card img').forEach((im) => { const ok = () => im.closest('.feed-card')?.classList.add('ok'); if (im.complete) ok(); else im.onload = ok; });
   };
-  const so = (nota) => { el.innerHTML = `<div class="home-head"><b>Seus projetos</b></div>` + homeFeed(el, [{ html: homeNovo(), h: 1 }]) + (nota ? `<p class="home-nota">${nota}</p>` : ''); bind(); };
+  const so = (nota) => { el.innerHTML = `<div class="home-head"><b>Seus projetos</b></div>` + homeFeed(el, [{ html: homeNovo() }]) + (nota ? `<p class="home-nota">${nota}</p>` : ''); bind(); };
   if (!(await conta.sessao().catch(() => null))) return so('Entre na sua conta para ver seus projetos salvos.');
   if (!homeItens) {
     if (homeCarregando) return; homeCarregando = true;
@@ -4560,10 +4555,9 @@ async function renderHome() {
     try { homeItens = await galeriaListar(); } catch (e) { so(esc(e.message)); return; } finally { homeCarregando = false; }
     if (S.clips.length) return;
   }
-  const cards = [{ html: homeNovo(), h: 1.2 }, ...homeItens.map((i) => {
-    const ar = i.aspect && i.aspect > 0 ? i.aspect : 9 / 16;
-    return { h: 1 / ar + 0.35, html: `<div class="feed-card" data-hp="${esc(i.id)}">
-      <button class="feed-abrir" data-abrir="${esc(i.id)}" style="aspect-ratio:${ar}" aria-label="Abrir ${esc(i.titulo || 'projeto')}">${i.thumbUrl ? `<img src="${esc(i.thumbUrl)}" alt="" loading="lazy">` : '<div class="gl-sem"></div>'}${i.duracao ? `<span class="feed-dur">${esc(fmt(i.duracao).replace(/\.\d$/, ''))}</span>` : ''}</button>
+  const cards = [{ html: homeNovo() }, ...homeItens.map((i) => {
+    return { html: `<div class="feed-card" data-hp="${esc(i.id)}">
+      <button class="feed-abrir" data-abrir="${esc(i.id)}" aria-label="Abrir ${esc(i.titulo || 'projeto')}">${i.thumbUrl ? `<img src="${esc(i.thumbUrl)}" alt="" loading="lazy">` : '<div class="gl-sem"></div>'}${i.duracao ? `<span class="feed-dur">${esc(fmt(i.duracao).replace(/\.\d$/, ''))}</span>` : ''}</button>
       <div class="feed-info"><div><b>${esc(i.titulo || 'Sem título')}</b><span>${esc(dataBR(i.atualizadoEm || i.criadoEm))}</span></div>
       <button class="feed-mais" data-mais="${esc(i.id)}" aria-label="Opções do projeto">${ic('more')}</button></div></div>` };
   })];
@@ -4571,7 +4565,6 @@ async function renderHome() {
     (homeItens.length ? '' : '<p class="home-nota">Seus projetos aparecem aqui. Toque em “Novo projeto” para começar: o projeto é salvo sozinho.</p>');
   bind();
 }
-window.addEventListener('resize', () => { if (document.body.classList.contains('sem-projeto') && homeItens && homeColunas($('#home')) !== homeCols) renderHome(); });
 function homeOpcoes(it) {
   if (!it) return;
   openSheet('projeto', it.titulo || 'Projeto', `
