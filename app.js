@@ -458,6 +458,7 @@ const pv = $('#preview'), pctx = pv.getContext('2d');
 // Prévia parada: guarda o último quadro do vídeo. Se o vídeo ainda estiver buscando o quadro (comum no Safari/iPhone),
 // textos, legendas e camadas são redesenhados na hora por cima dele, em vez de esperar o vídeo carregar.
 const lastBase = { cv: null, clipId: null, t: -1 };
+const BLANK = { videoWidth: 0, videoHeight: 0 }; // base vazia: drawBase pinta só o fundo
 function keepBase(st) {
   const v = st.v; if (v.isStill || !v.videoWidth) return;
   const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
@@ -471,8 +472,13 @@ function render(ctx, W, H, t, st, pre = false) {
     renderFrame(ctx, W, H, t, st.r, st.v, pre);
     return true;
   }
-  if (pre && st && !E.playing && !E.exporting && lastBase.cv && lastBase.clipId === st.r.clip.id) { renderFrame(ctx, W, H, t, st.r, lastBase.cv, pre); return true; }
-  return false; // mantém o último quadro enquanto carrega
+  if (pre && st && !E.playing && !E.exporting) {
+    // o vídeo ainda está buscando o quadro (comum no iPhone): camadas, textos e keyframes aparecem na hora
+    // por cima do último quadro guardado (ou do fundo preto), sem esperar o vídeo
+    renderFrame(ctx, W, H, t, st.r, lastBase.cv && lastBase.clipId === st.r.clip.id ? lastBase.cv : (lastBase.cv || BLANK), pre);
+    return true;
+  }
+  return false; // tocando: mantém o último quadro enquanto carrega
 }
 // há um texto de modelo (lettering) na tela neste instante? Aí a legenda sai: uma ideia por vez.
 const letteringAt = (t) => S.layers.some((L) => L.kind === 'text' && L.layout && t >= L.start && t < L.start + L.out - L.in);
@@ -671,10 +677,31 @@ function outSize(res) {
 // ---------- Motor de reprodução ----------
 const E = { playing: false, exporting: false, stalled: false, stallSince: 0, sched: null, raf: 0, rec: null, exp: null };
 const FSP = { on: false, hideT: 0, scrub: null }; // player em tela cheia
-function clock() { return E.sched ? Math.max(E.sched.fromT, E.sched.fromT + (actx.currentTime - E.sched.startCtx)) : S.t; }
+// Relógio da reprodução: segue o relógio do áudio. Se o iPhone congelar o áudio (contexto "interrompido",
+// volta do segundo plano, resume() recusado depois de um engasgo), o relógio do áudio para de andar e o vídeo
+// ficava preso voltando para o mesmo ponto ("enroscado"). Agora, se o áudio parar sem motivo por 0,4 s,
+// o relógio passa a andar pelo relógio do aparelho e o áudio é reagendado assim que voltar.
+function clock() {
+  const sc = E.sched; if (!sc) return S.t;
+  const now = performance.now();
+  if (sc.lost) { if (!E.stalled) sc.t += (now - sc.tAt) / 1000; sc.tAt = now; return sc.t; }
+  const ct = actx.currentTime;
+  if (sc.lastCt == null || ct !== sc.lastCt) { sc.lastCt = ct; sc.ctAt = now; sc.t = Math.max(sc.fromT, sc.fromT + (ct - sc.startCtx)); sc.tAt = now; }
+  else if (E.playing && !E.stalled && !E.exporting && now - sc.ctAt > 400) { sc.lost = true; sc.lostCt = ct; sc.tryAt = 0; sc.t += (now - sc.tAt) / 1000; sc.tAt = now; }
+  return sc.t;
+}
+// áudio congelado: tenta religar (1x por segundo) e, quando o relógio do áudio voltar a andar, reagenda o som no ponto atual
+function reviveAudio() {
+  const sc = E.sched; if (!sc || !sc.lost || E.exporting) return;
+  const now = performance.now();
+  if (actx.state === 'running' && actx.currentTime !== sc.lostCt) { const t = clock(); stopSched(); E.sched = scheduleAudio(t, actx.destination); return; }
+  if (now - sc.tryAt > 1000) { sc.tryAt = now; actx.resume().catch(() => {}); }
+}
 async function play() {
   if (!S.clips.length || E.playing) return;
-  ac(); await actx.resume();
+  // no iPhone, resume() pode ficar pendurado (áudio "interrompido"): não espera mais que 0,4 s para começar
+  ac(); await Promise.race([actx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+  if (E.playing) return;
   if (S.t >= total() - 0.05) S.t = 0;
   if (speedPending()) { toast('Preparando o áudio na nova velocidade…'); await prepareSpeeds(); if (E.playing) return; }
   E.sched = scheduleAudio(S.t, actx.destination);
@@ -696,6 +723,7 @@ function loop() {
   E.raf = requestAnimationFrame(loop);
   const T = total(), t = clock();
   if (t >= T) { S.t = T; if (E.exporting) finishExport(); else { pause(); S.t = T; followScroll(); updTime(); } return; }
+  reviveAudio();
   const st = syncVideos(t), ready = isReady(st); syncLayers(t);
   // só para o som se o vídeo ficar sem quadro por mais de 0,2 s (antes, qualquer soluço do vídeo parava o áudio)
   if (ready) E.notReady = 0; else if (!E.notReady) E.notReady = performance.now();
@@ -704,7 +732,8 @@ function loop() {
     actx.suspend(); if (E.rec && E.rec.state === 'recording') E.rec.pause(); st && st.v.pause();
   } else if (E.stalled && (ready || performance.now() - E.stallSince > 1500)) {
     E.stalled = false; st && st.v.play().catch(() => {});
-    actx.resume(); if (E.rec && E.rec.state === 'paused') E.rec.resume();
+    if (E.sched) E.sched.ctAt = performance.now(); // dá 0,4 s para o áudio voltar antes de seguir pelo relógio do aparelho
+    actx.resume().catch(() => {}); if (E.rec && E.rec.state === 'paused') E.rec.resume();
   }
   S.t = t;
   if (!E.exporting) render(pctx, pv.width, pv.height, t, st, true);
@@ -788,8 +817,8 @@ function renderTimeline() {
     const w = Math.max(3, (r.end - r.start) * pps - 2);
     el.style.left = (h + r.start * pps) + 'px'; el.style.width = w + 'px';
     if (has) {
-      const cv = document.createElement('canvas'); el.appendChild(cv);
-      drawWave(cv, m.bufferId, c.in, c.out, (c.volume ?? 1) * S.origVolume, c.afi, c.afo, w, hasKf(c, 'vol') ? (tt) => kfVal(c, 'vol', tt, c.volume ?? 1) * S.origVolume : null, WAVE_ORIG);
+      el.appendChild(waveCv(['o', c.id, m.bufferId, c.in, c.out, c.volume ?? 1, S.origVolume, c.afi, c.afo, Math.round(w), JSON.stringify(c.kf?.vol || null)],
+        (cv) => drawWave(cv, m.bufferId, c.in, c.out, (c.volume ?? 1) * S.origVolume, c.afi, c.afo, w, hasKf(c, 'vol') ? (tt) => kfVal(c, 'vol', tt, c.volume ?? 1) * S.origVolume : null, WAVE_ORIG)));
     }
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = has ? 'Áudio original' : 'sem áudio'; el.appendChild(nm);
     if (has) el.insertAdjacentHTML('beforeend', kfMarks(c, c.in, c.out, pps / spd(c), ['vol']));
@@ -821,18 +850,30 @@ function renderTimeline() {
     el.className = 'aud' + (S.sel?.type === 'audio' && S.sel.id === a.id ? ' sel' : '');
     const w = Math.max(3, (a.out - a.in) * pps - 2);
     el.style.left = (h + a.start * pps) + 'px'; el.style.width = w + 'px'; el.style.top = (lanes.map.get(a.id) * 34) + 'px';
-    const cv = document.createElement('canvas'); el.appendChild(cv);
+    const cv = waveCv(['a', a.id, a.bufferId, !!buffers.get(a.bufferId), a.in, a.out, a.volume ?? 1, a.fadeIn, a.fadeOut, Math.round(w), JSON.stringify(a.kf?.vol || null)],
+      (x) => drawWave(x, a.bufferId, a.in, a.out, a.volume ?? 1, a.fadeIn, a.fadeOut, w, hasKf(a, 'vol') ? (tt) => kfVal(a, 'vol', tt, a.volume ?? 1) : null, WAVE_AUDIO));
+    el.appendChild(cv);
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = a.name || 'Áudio'; el.appendChild(nm);
     el.insertAdjacentHTML('beforeend', kfMarks(a, a.in, a.out, pps));
     el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } select('audio', a.id); };
     if (S.sel?.type === 'audio' && S.sel.id === a.id) addHandles(el);
     bindDrag(el, 'audio', a.id, spanOps(el, a, h, { free: false, maxOut: buffers.get(a.bufferId)?.buffer.duration ?? Infinity }));
     ta.appendChild(el);
-    drawWave(cv, a.bufferId, a.in, a.out, a.volume ?? 1, a.fadeIn, a.fadeOut, w, hasKf(a, 'vol') ? (tt) => kfVal(a, 'vol', tt, a.volume ?? 1) : null, WAVE_AUDIO);
   }
   followScroll(true);
 }
 const WAVE_ORIG = 'rgba(255,184,107,.9)', WAVE_AUDIO = 'rgba(92,240,196,.85)';
+// Ondas do áudio guardadas: antes cada toque na linha do tempo criava canvas novos (até 8000 px cada) e o iPhone
+// acumulava memória de canvas até travar a prévia depois de alguns minutos de edição.
+const waveCache = new Map();
+function waveCv(keyParts, paint) {
+  const key = keyParts.join('|');
+  let cv = waveCache.get(key);
+  if (cv) { waveCache.delete(key); waveCache.set(key, cv); return cv; }
+  cv = document.createElement('canvas'); paint(cv); waveCache.set(key, cv);
+  while (waveCache.size > 40) { const [k, old] = waveCache.entries().next().value; waveCache.delete(k); if (!old.isConnected) { old.width = 0; old.height = 0; } }
+  return cv;
+}
 function drawWave(cv, bufferId, inP, outP, vol, fi, fo, w, volFn, color = WAVE_ORIG) {
   const b = buffers.get(bufferId); if (!b) return;
   const H = 30, dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.min(4000, Math.ceil(w));
@@ -1165,7 +1206,7 @@ function openSheet(kind, title, html, bind) {
   $('#sheet-title').textContent = title;
   const body = $('#sheet-body'); body.innerHTML = html; body.scrollTop = 0;
   $('#sheet').classList.add('open'); $('#sheet').setAttribute('aria-hidden', 'false');
-  document.body.classList.add('sheet-open'); syncSheetH();
+  document.body.classList.add('sheet-open'); syncSheetH(); voltaTopo();
   bind && bind(body);
 }
 function syncSheetH() { document.documentElement.style.setProperty('--sheet-h', $('#sheet').offsetHeight + 'px'); }
@@ -1173,8 +1214,8 @@ new ResizeObserver(() => { if (sheetKind) syncSheetH(); }).observe($('#sheet'));
 function closeSheet() {
   if (E.exporting) return toast('Aguarde a exportação terminar');
   $('#sheet').classList.remove('open'); $('#sheet').setAttribute('aria-hidden', 'true'); sheetKind = null;
-  document.body.classList.remove('sheet-open');
-  renderTimeline(); savePrefs();
+  document.body.classList.remove('sheet-open'); voltaTopo();
+  renderTimeline(); savePrefs(); if (!E.playing) draw();
 }
 const RANGE_DEF = { flashDur: 0.3, clickDb: -10, burnDur: 1, burnDb: -12, ls: 100, lx: 50, ly: 50, lv: 0, cv: 100, cfi: 0, cfo: 0, tv: 100, tfi: 0, tfo: 0, ov: 100, v: 100, fi: 0, fo: 0, size: 60, y: 75, shadow: 60, blur: 12 };
 function rangeRow(key, label, min, max, step, val, fmtv, def = RANGE_DEF[key]) {
@@ -2054,7 +2095,18 @@ async function loadImage(file, id = uid()) {
   const url = URL.createObjectURL(file), img = new Image();
   img.src = url;
   await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('imagem não suportada')); });
-  return { id, name: file.name, url, img, w: img.naturalWidth, h: img.naturalHeight };
+  try { await img.decode(); } catch {}
+  const w = img.naturalWidth, h = img.naturalHeight;
+  // a foto original (12 MP no iPhone) não é desenhada a cada quadro: vira dois canvas já decodificados,
+  // um para exportar (até 2560 px) e um leve para a prévia (até 1280 px). No Safari, desenhar a foto inteira
+  // a cada quadro travava o play e às vezes a camada nem aparecia enquanto o vídeo tocava.
+  const fit = (max) => {
+    const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const x = c.getContext('2d'); if (!x) return null; x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height); return c;
+  };
+  const big = fit(2560) || img, small = (Math.max(w, h) > 1280 && fit(1280)) || big;
+  return { id, name: file.name, url, img: big, pv: small, w, h };
 }
 async function importLayers(files) {
   if (!S.clips.length) return toast('Adicione o vídeo principal primeiro');
@@ -2112,7 +2164,7 @@ function drawLayers(ctx, W, H, t, pre) {
     let src, sw, sh;
     if (L.kind === 'adjust') continue;
     if (L.kind === 'text') { drawTextLayer(ctx, W, H, L, t, pre); continue; }
-    if (L.kind === 'image') { const im = images.get(L.srcId); if (!im) continue; src = im.img; sw = im.w; sh = im.h; }
+    if (L.kind === 'image') { const im = images.get(L.srcId); if (!im) continue; src = pre && !E.exporting ? (im.pv || im.img) : im.img; sw = im.w; sh = im.h; }
     else { const v = layerEls.get(L.id); if (!v || v.readyState < 2) continue; src = v; sw = v.videoWidth; sh = v.videoHeight; }
     if (!sw || !sh) continue;
     const s = lsrc(L, t);
@@ -4352,6 +4404,15 @@ $('#file-video').onchange = (e) => { const f = [...e.target.files]; e.target.val
 $('#file-layer').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importLayers(f); };
 $('#file-audio').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) addAudioFromFile(f); };
 window.addEventListener('resize', () => renderTimeline());
+// iPhone: depois que o teclado fecha, o Safari deixa a página rolada alguns pixels e os toques passam a cair no lugar
+// errado (o X do painel acertava o botão de tela cheia). A página não tem rolagem própria: volta sempre para o topo.
+const digitando = () => !!document.activeElement?.matches?.('input:not([type=range]):not([type=checkbox]), textarea, [contenteditable="true"]');
+function voltaTopo() { if (digitando()) return; if (window.scrollX || window.scrollY) window.scrollTo(0, 0); if (document.scrollingElement) document.scrollingElement.scrollTop = 0; }
+document.addEventListener('focusout', () => { setTimeout(voltaTopo, 60); setTimeout(voltaTopo, 400); });
+window.addEventListener('scroll', voltaTopo, { passive: true });
+window.visualViewport?.addEventListener('resize', () => setTimeout(voltaTopo, 60));
+window.addEventListener('orientationchange', () => setTimeout(voltaTopo, 300));
+window.addEventListener('pageshow', voltaTopo);
 DEITADO.addEventListener?.('change', () => { sizePreview(); draw(); if (document.body.classList.contains('sheet-open')) syncSheetH(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && E.playing && !E.exporting) pause(); if (document.hidden) saveProject(); });
 document.fonts.ready.then(draw);

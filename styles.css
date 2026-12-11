@@ -755,3 +755,12 @@ select { height: 38px; padding: 0 10px; font: 500 14px var(--font); }
   .grab { margin: 5px auto 0; }
   body.sem-projeto #home { min-height: 0; }
 }
+
+/* v48 — iPhone: a página nunca rola nem dá zoom (depois do teclado, o toque caía uns pixels acima do botão:
+   o X do painel abria a tela cheia). Campos com 16px não disparam o zoom automático do Safari. */
+html, body { overflow: hidden; overscroll-behavior: none; }
+input, textarea, select { font-size: max(16px, 1em); }
+.spd-type input[type=number] { font-size: 16px; }
+/* com o painel aberto, folga entre os botões da reprodução (tela cheia) e o X do painel, e X maior para o dedo */
+body.sheet-open #transport { padding-bottom: 16px; }
+.sheet-head .icon { width: 40px; height: 40px; }
