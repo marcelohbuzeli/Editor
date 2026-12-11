@@ -767,3 +767,43 @@ body.sheet-open #transport { padding-bottom: 16px; }
 /* segurar o clipe para mudar a ordem: uma barra enche em 1 s; quando completa, o clipe "levanta" e dá para arrastar */
 .clip.hold::before, .aud.hold::before { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); animation: holdFill 1s linear forwards; z-index: 4; pointer-events: none; }
 @keyframes holdFill { to { transform: scaleX(1); } }
+
+/* =====================================================================
+   v50 — tela inicial em feed (estilo Pinterest): a galeria ocupa a tela
+   toda, em colunas (2 no celular, até 6 no computador), com rolagem.
+   ===================================================================== */
+body.sem-projeto #app { display: flex; flex-direction: column; }
+body.sem-projeto #stage, body.sem-projeto #transport { display: none; }
+body.sem-projeto #timeline { flex: 1; min-height: 0; display: flex; flex-direction: column; background: transparent; border: 0; grid-row: auto; }
+body.sem-projeto #home { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 0 16px; touch-action: pan-y; }
+body.sem-projeto #toolbar { flex: 0 0 auto; align-self: stretch; width: auto; max-width: none; }
+.home-head { padding: 4px 14px 12px; font-size: 15px; }
+.home-head b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.feed { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 10px; padding: 0 12px; align-items: start; }
+.feed-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.feed-card { position: relative; min-width: 0; }
+.feed-abrir { position: relative; display: block; width: 100%; padding: 0; border-radius: 14px; overflow: hidden; background: linear-gradient(160deg, #241a38, #120c1d); border: 1px solid var(--line); transition: transform .12s; }
+.feed-abrir:active { transform: scale(.97); }
+.feed-abrir img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+.feed-card.ok .feed-abrir img { opacity: 1; }
+.feed-abrir .gl-sem { position: absolute; inset: 0; }
+.feed-dur { position: absolute; left: 8px; bottom: 8px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-variant-numeric: tabular-nums; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.feed-info { display: flex; align-items: flex-start; gap: 4px; padding: 7px 2px 0 4px; }
+.feed-info > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.feed-info b { font-size: 13px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.feed-info span { font-size: 11px; color: var(--ink-3); margin-top: 2px; }
+.feed-mais { flex: none; width: 30px; height: 30px; margin-top: -4px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-2); }
+.feed-mais svg { width: 16px; height: 16px; fill: currentColor; }
+.feed-mais:active { background: var(--glass-2); }
+.feed-novo { width: 100%; aspect-ratio: 4 / 5; border-radius: 14px; border: 1.5px dashed var(--line-2); background: var(--glass); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center; color: var(--ink); }
+.feed-novo:active { transform: scale(.97); }
+.feed-novo b { font-size: 14px; font-weight: 600; }
+.feed-novo > span:last-child { font-size: 11px; color: var(--ink-3); }
+.feed-novo-ic { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; margin-bottom: 4px; }
+.feed-novo-ic svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; }
+body.sem-projeto .home-nota { padding: 14px; }
+@media (min-width: 700px) {
+  .home-head { padding: 8px 24px 14px; }
+  .feed { gap: 16px; padding: 0 24px; }
+  .feed-col { gap: 18px; }
+}

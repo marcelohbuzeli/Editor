@@ -4497,7 +4497,7 @@ async function galeriaSalvar(meta = {}) {
   if (!S.clips.length) throw new Error('projeto sem vídeo');
   const id = galeria?.id || meta.id || ('p' + Date.now().toString(36) + uid().slice(0, 4));
   const agora = new Date().toISOString();
-  galeria = { criadoEm: agora, ...(galeria || {}), ...meta, id, atualizadoEm: agora, duracao: +total().toFixed(1),
+  galeria = { criadoEm: agora, ...(galeria || {}), ...meta, id, atualizadoEm: agora, duracao: +total().toFixed(1), aspect: S.aspect || 9 / 16,
     brutos: [...new Set(S.clips.map((c) => media.get(c.mediaId)?.name).filter(Boolean))] };
   const base = `${ses.user.id}/${id}`;
   galeria.arquivo = base + '.json';
@@ -4532,27 +4532,46 @@ async function galeriaRenomear(id, titulo) {
   await sbReq('/rest/v1/projetos?on_conflict=owner,id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ id, data: { ...it, titulo } }) });
   if (galeria?.id === id) galeria.titulo = titulo;
 }
-// Tela inicial: sem projeto aberto, a área da linha do tempo mostra a galeria (arraste para o lado para ver todos)
-let homeItens = null, homeCarregando = false;
+// Tela inicial: sem projeto aberto, a galeria ocupa a tela toda em feed (estilo Pinterest, colunas que crescem
+// com a largura). O primeiro cartão é "Novo projeto".
+let homeItens = null, homeCarregando = false, homeCols = 0;
 const dataBR = (iso) => iso ? new Date(iso).toLocaleDateString('pt-BR') : '';
+const homeNovo = () => `<button class="feed-novo" data-novo><span class="feed-novo-ic">${ic('plus')}</span><b>Novo projeto</b><span>Vídeos ou fotos da galeria</span></button>`;
+function homeColunas(el) { const w = el.clientWidth || innerWidth; return clamp(Math.floor(w / 180), 2, 6); }
+function homeFeed(el, cards) {
+  // distribui da esquerda para a direita, sempre na coluna mais baixa (pela proporção da miniatura)
+  const n = homeCols = homeColunas(el), cols = Array.from({ length: n }, () => ({ h: 0, html: [] }));
+  for (const c of cards) { const col = cols.reduce((a, b) => (b.h < a.h ? b : a)); col.html.push(c.html); col.h += c.h; }
+  return `<div class="feed" style="--cols:${n}">${cols.map((c) => `<div class="feed-col">${c.html.join('')}</div>`).join('')}</div>`;
+}
 async function renderHome() {
   const el = $('#home'); if (!el) return;
-  if (!(await conta.sessao().catch(() => null))) { el.innerHTML = '<p class="home-nota">Entre na sua conta para ver seus projetos salvos.</p>'; return; }
+  const bind = () => {
+    el.querySelectorAll('[data-novo]').forEach((b) => b.onclick = () => $('#file-video').click());
+    el.querySelectorAll('[data-abrir]').forEach((b) => b.onclick = async () => { toast('Abrindo projeto…', 60000); try { await galeriaAbrir(b.dataset.abrir); } catch (e) { toast(e.message, 4000); } });
+    el.querySelectorAll('[data-mais]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); homeOpcoes(homeItens.find((i) => i.id === b.dataset.mais)); });
+    el.querySelectorAll('.feed-card img').forEach((im) => { const ok = () => im.closest('.feed-card')?.classList.add('ok'); if (im.complete) ok(); else im.onload = ok; });
+  };
+  const so = (nota) => { el.innerHTML = `<div class="home-head"><b>Seus projetos</b></div>` + homeFeed(el, [{ html: homeNovo(), h: 1 }]) + (nota ? `<p class="home-nota">${nota}</p>` : ''); bind(); };
+  if (!(await conta.sessao().catch(() => null))) return so('Entre na sua conta para ver seus projetos salvos.');
   if (!homeItens) {
     if (homeCarregando) return; homeCarregando = true;
-    el.innerHTML = '<p class="home-nota">Carregando seus projetos…</p>';
-    try { homeItens = await galeriaListar(); } catch (e) { el.innerHTML = `<p class="home-nota">${esc(e.message)}</p>`; return; } finally { homeCarregando = false; }
+    so('Carregando seus projetos…');
+    try { homeItens = await galeriaListar(); } catch (e) { so(esc(e.message)); return; } finally { homeCarregando = false; }
     if (S.clips.length) return;
   }
-  el.innerHTML = `<div class="home-head"><b>Seus projetos</b><span>${homeItens.length ? homeItens.length + (homeItens.length > 1 ? ' projetos' : ' projeto') : ''}</span></div>` + (homeItens.length
-    ? `<div class="home-strip">${homeItens.map((i) => `<div class="home-card" data-hp="${esc(i.id)}">
-        <button class="home-abrir" data-abrir="${esc(i.id)}">${i.thumbUrl ? `<img src="${esc(i.thumbUrl)}" alt="" loading="lazy">` : '<div class="gl-sem"></div>'}</button>
-        <div class="home-info"><b>${esc(i.titulo || 'Sem título')}</b><span>${esc(dataBR(i.criadoEm || i.atualizadoEm))}</span></div>
-        <button class="home-mais" data-mais="${esc(i.id)}" aria-label="Opções do projeto">${ic('more')}</button></div>`).join('')}</div>`
-    : '<p class="home-nota">Seus projetos aparecem aqui. Toque em “Adicionar vídeo ou foto” para começar: o projeto é salvo sozinho.</p>');
-  el.querySelectorAll('[data-abrir]').forEach((b) => b.onclick = async () => { toast('Abrindo projeto…', 60000); try { await galeriaAbrir(b.dataset.abrir); } catch (e) { toast(e.message, 4000); } });
-  el.querySelectorAll('[data-mais]').forEach((b) => b.onclick = () => homeOpcoes(homeItens.find((i) => i.id === b.dataset.mais)));
+  const cards = [{ html: homeNovo(), h: 1.2 }, ...homeItens.map((i) => {
+    const ar = i.aspect && i.aspect > 0 ? i.aspect : 9 / 16;
+    return { h: 1 / ar + 0.35, html: `<div class="feed-card" data-hp="${esc(i.id)}">
+      <button class="feed-abrir" data-abrir="${esc(i.id)}" style="aspect-ratio:${ar}" aria-label="Abrir ${esc(i.titulo || 'projeto')}">${i.thumbUrl ? `<img src="${esc(i.thumbUrl)}" alt="" loading="lazy">` : '<div class="gl-sem"></div>'}${i.duracao ? `<span class="feed-dur">${esc(fmt(i.duracao).replace(/\.\d$/, ''))}</span>` : ''}</button>
+      <div class="feed-info"><div><b>${esc(i.titulo || 'Sem título')}</b><span>${esc(dataBR(i.atualizadoEm || i.criadoEm))}</span></div>
+      <button class="feed-mais" data-mais="${esc(i.id)}" aria-label="Opções do projeto">${ic('more')}</button></div></div>` };
+  })];
+  el.innerHTML = `<div class="home-head"><b>Seus projetos</b><span>${homeItens.length ? homeItens.length + (homeItens.length > 1 ? ' projetos' : ' projeto') : ''}</span></div>` + homeFeed(el, cards) +
+    (homeItens.length ? '' : '<p class="home-nota">Seus projetos aparecem aqui. Toque em “Novo projeto” para começar: o projeto é salvo sozinho.</p>');
+  bind();
 }
+window.addEventListener('resize', () => { if (document.body.classList.contains('sem-projeto') && homeItens && homeColunas($('#home')) !== homeCols) renderHome(); });
 function homeOpcoes(it) {
   if (!it) return;
   openSheet('projeto', it.titulo || 'Projeto', `
