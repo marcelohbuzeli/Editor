@@ -1184,7 +1184,7 @@ function grabThumb(v, t) {
     v.currentTime = t;
   });
 }
-async function addAudioFromFile(f, label, range) {
+async function addAudioFromFile(f, label, range, opts = {}) {
   toast(label ? 'Adicionando…' : 'Extraindo áudio…', 60000);
   try {
     const buf = await extractAudio(f);
@@ -1192,7 +1192,8 @@ async function addAudioFromFile(f, label, range) {
     buffers.set(bid, { buffer: buf, peaks: computePeaks(buf), name: f.name, fileKey: 'file:' + bid });
     dbPut('file:' + bid, f);
     commit();
-    const a = { id: uid(), bufferId: bid, name: label || f.name.replace(/\.[^.]+$/, ''), start: S.clips.length ? S.t : 0, in: range ? range[0] : 0, out: range ? range[1] : buf.duration, volume: 1, fadeIn: 0, fadeOut: 0 };
+    const ate = opts.fit && S.clips.length ? Math.min(buf.duration, total()) : null;
+    const a = { id: uid(), bufferId: bid, name: label || f.name.replace(/\.[^.]+$/, ''), start: opts.fit ? 0 : (S.clips.length ? S.t : 0), in: range ? range[0] : 0, out: range ? range[1] : (ate ?? buf.duration), volume: opts.volume ?? 1, fadeIn: 0, fadeOut: opts.fadeOut || 0 };
     S.audios.push(a); S.sel = { type: 'audio', id: a.id };
     toast(label ? `${label} adicionado em ${fmt(a.start)}` : 'Áudio extraído e adicionado à linha do tempo', 2000);
     refresh();
@@ -2861,6 +2862,117 @@ pv.addEventListener('pointerup', endPtr); pv.addEventListener('pointercancel', e
 
 // ---------- Central de áudio (botão Áudio / Som) ----------
 // Mostra o som do que estiver selecionado (clipe ou trilha), e as opções SFX e Extrair áudio.
+// ---------- Música de fundo (biblioteca guardada no aparelho) ----------
+// O Instagram reconhece a música pelo áudio do vídeo: entra em 100% e você abaixa o volume (ex.: 10%) para ficar baixinho.
+const musicVol = () => { const a = S.audios.find((x) => x.isMusic); return a ? Math.round((a.volume ?? 1) * 100) : 100; };
+const musicLib = async () => (await dbGet('musicas')) || [];
+async function musicAdd(f) {
+  const lib = await musicLib();
+  lib.push({ id: uid(), name: f.name.replace(/\.[^.]+$/, ''), blob: f });
+  await dbPut('musicas', lib);
+}
+// aplica a música no vídeo: do início ao fim, no volume baixinho; se for curta (prévia de 30 s) repete até cobrir o vídeo
+async function musicApply(file, nome) {
+  if (!S.clips.length) return toast('Adicione o vídeo primeiro');
+  commit();
+  S.audios = S.audios.filter((a) => !a.isMusic);
+  const antes = S.audios.length;
+  await addAudioFromFile(file, nome, null, { fit: true, volume: 1 });
+  const a0 = S.audios[S.audios.length - 1];
+  if (!a0 || S.audios.length <= antes) return;
+  a0.isMusic = true;
+  const dur = a0.out - a0.in, fim = total();
+  let t = a0.start + dur;
+  while (t < fim - 0.05 && dur > 1) {
+    const len = Math.min(dur, fim - t);
+    S.audios.push({ ...a0, id: uid(), start: t, in: a0.in, out: a0.in + len, fadeIn: 0.3, fadeOut: 0, isMusic: true });
+    t += len;
+  }
+  const ult = S.audios.filter((a) => a.isMusic).pop();
+  if (ult) ult.fadeOut = Math.min(2, (ult.out - ult.in) / 2);
+  refresh();
+  closeSheet();
+  toast(`Música "${nome}" no vídeo. Abaixe o volume em Áudio.`, 3000);
+}
+async function musicUse(id) {
+  const m = (await musicLib()).find((x) => x.id === id);
+  if (!m) return toast('Música não encontrada');
+  await musicApply(m.blob, m.name);
+}
+// músicas da internet: lista "em alta" (Brasil) e busca, pela API pública da Apple (prévia de 30 s)
+const itunes = { top: null, found: [], prev: null, tocando: '' };
+async function itunesTop() {
+  if (itunes.top) return itunes.top;
+  const j = await (await fetch('https://itunes.apple.com/br/rss/topsongs/limit=30/json')).json();
+  itunes.top = (j.feed?.entry || []).map((e) => ({
+    id: e.id?.attributes?.['im:id'] || e['im:name']?.label, name: e['im:name']?.label, artist: e['im:artist']?.label,
+    url: (e.link || []).find((l) => l.attributes?.['im:assetType'] === 'preview')?.attributes?.href,
+  })).filter((x) => x.url);
+  return itunes.top;
+}
+async function itunesBusca(q) {
+  const j = await (await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&country=BR&limit=25`)).json();
+  return (j.results || []).filter((r) => r.previewUrl).map((r) => ({ id: String(r.trackId), name: r.trackName, artist: r.artistName, url: r.previewUrl }));
+}
+const igAudios = () => { try { const j = JSON.parse(localStorage.getItem('editor-ig-audios') || 'null'); return j && Date.now() - j.em < 4 * 86400000 ? j : null; } catch { return null; } };
+async function musicIg(x) {
+  toast('Procurando a música…', 20000);
+  try {
+    const r = await itunesBusca(`${x.nome} ${x.artista}`.trim());
+    if (!r.length) return toast('Não achei essa música para usar. Tente a busca.', 4000);
+    await musicNet(r[0]);
+  } catch { toast('Não consegui buscar agora.', 3000); }
+}
+const musicRows = (list) => list.map((x, i) => `<div class="chips"><button class="chip" data-mplay="${i}" aria-label="Ouvir">${inlineIc('play')}</button><button class="chip" data-mnet="${i}" style="flex:1;text-align:left">${esc(x.name)} · ${esc(x.artist)}</button></div>`).join('');
+async function musicNet(item) {
+  toast('Baixando a música…', 60000);
+  try {
+    const blob = await (await fetch(item.url)).blob();
+    const file = new File([blob], `${item.name} - ${item.artist}.m4a`, { type: blob.type || 'audio/mp4' });
+    const lib = await musicLib();
+    if (!lib.some((m) => m.name === `${item.name} - ${item.artist}`)) { lib.push({ id: uid(), name: `${item.name} - ${item.artist}`, blob: file }); await dbPut('musicas', lib); }
+    await musicApply(file, `${item.name} - ${item.artist}`);
+  } catch (e) { console.warn(e); toast('Não consegui baixar essa música. Tente outra.', 3500); }
+}
+function musicNetBind(box, list) {
+  box.querySelectorAll('[data-mnet]').forEach((el) => (el.onclick = () => musicNet(list[+el.dataset.mnet])));
+  box.querySelectorAll('[data-mplay]').forEach((el) => (el.onclick = () => {
+    const x = list[+el.dataset.mplay];
+    try { itunes.prev?.pause(); } catch {}
+    if (itunes.tocando === x.url) { itunes.tocando = ''; return; }
+    itunes.prev = new Audio(x.url); itunes.tocando = x.url; itunes.prev.onended = () => (itunes.tocando = ''); itunes.prev.play().catch(() => {});
+  }));
+}
+async function musicDel(id) { await dbPut('musicas', (await musicLib()).filter((x) => x.id !== id)); }
+async function musicHTML() {
+  const lib = await musicLib();
+  return `<div class="sec">Música de fundo</div>
+    ${rangeRow('mvol', 'Volume da música', 0, 200, 1, musicVol(), (v) => v + '%', 100)}
+    ${lib.length ? lib.map((m) => `<div class="chips"><button class="chip" data-muse="${m.id}">${inlineIc('music')} ${esc(m.name)}</button><button class="chip" data-mdel="${m.id}" style="color:#ff6b6b" aria-label="Apagar da biblioteca">${inlineIc('trash')}</button></div>`).join('') : '<p class="note">Nenhuma música salva ainda.</p>'}
+    <div class="sec">Em alta no Instagram</div>
+    <div id="m-ig"></div>
+    <div class="sec">Buscar música na internet</div>
+    <div class="sfx-busca"><input type="search" id="mq" placeholder="Nome da música ou artista" enterkeyhint="search" autocomplete="off"><button class="mini add" id="mq-ir" aria-label="Buscar">${inlineIc('search')}</button></div>
+    <div id="m-net"><p class="note">Carregando as músicas em alta…</p></div>
+    <button class="btn" id="h-music-add">${inlineIc('music')} Salvar música na biblioteca</button>
+    <p class="note">Escolha um áudio ou a gravação de tela do Spotify. Ao tocar numa música ela entra do início em 100%, com fade-out no final; abaixe o volume aqui ou em Som. Fica salva neste aparelho.</p>`;
+}
+function musicBind(b) {
+  bindRanges(b, { mvol: { set: (v) => { S.audios.filter((x) => x.isMusic).forEach((a) => (a.volume = v / 100)); }, fmt: (v) => v + '%', after: renderTimeline } });
+  b.querySelectorAll('[data-muse]').forEach((el) => (el.onclick = () => musicUse(el.dataset.muse)));
+  b.querySelectorAll('[data-mdel]').forEach((el) => (el.onclick = async () => { await musicDel(el.dataset.mdel); openAudioHub(); }));
+  $('#h-music-add', b).onclick = () => $('#file-music').click();
+  const ig = igAudios(), igBox = $('#m-ig', b);
+  if (ig && ig.lista.length) {
+    igBox.innerHTML = `<p class="note">Radar de Trends de ${esc(ig.dia)}</p>` + ig.lista.map((x, i) => `<div class="chips"><button class="chip" data-mig="${i}" style="flex:1;text-align:left">${inlineIc('music')} ${esc(x.nome)}${x.artista ? ' · ' + esc(x.artista) : ''}</button></div>`).join('');
+    igBox.querySelectorAll('[data-mig]').forEach((el) => (el.onclick = () => musicIg(ig.lista[+el.dataset.mig])));
+  } else igBox.innerHTML = '<p class="note">Abra Trends no Dashplasso (o Jarvis lê o Instagram todo dia) e a lista aparece aqui.</p>';
+  const net = $('#m-net', b);
+  const mostrar = (titulo, list) => { net.innerHTML = list.length ? `<p class="note">${titulo}</p>${musicRows(list)}` : '<p class="note">Nada encontrado.</p>'; musicNetBind(net, list); };
+  itunesTop().then((l) => { if (!$('#mq', b).value) mostrar('Em alta hoje no Brasil (prévia de 30 s, repete até cobrir o vídeo)', l); }).catch(() => (net.innerHTML = '<p class="note">Sem internet para buscar as músicas.</p>'));
+  const buscar = async () => { const q = $('#mq', b).value.trim(); if (!q) return itunesTop().then((l) => mostrar('Em alta hoje no Brasil', l)); net.innerHTML = '<p class="note">Buscando…</p>'; try { mostrar('Resultados', await itunesBusca(q)); } catch { net.innerHTML = '<p class="note">Não consegui buscar agora.</p>'; } };
+  $('#mq-ir', b).onclick = buscar; $('#mq', b).onkeydown = (e) => { if (e.key === 'Enter') buscar(); };
+}
 function openAudioHub() {
   const sel = S.sel, parts = [];
   const clip = sel && (sel.type === 'clip' || sel.type === 'clipaudio') ? S.clips.find((x) => x.id === sel.id) : null;
@@ -2916,6 +3028,10 @@ function openAudioHub() {
       },
     });
   }
+  parts.push({
+    html: '<div id="h-music"></div>',
+    bind: (b) => { const box = $('#h-music', b); musicHTML().then((h) => { box.innerHTML = h; musicBind(box); }); },
+  });
   parts.push({
     html: `<div class="sec">Adicionar som</div>
       <button class="btn" id="h-sfx">${inlineIc('wave')} SFX</button>
@@ -4432,6 +4548,7 @@ $('#btn-add-first').onclick = () => $('#file-video').click();
 $('#sheet-close').onclick = closeSheet;
 $('#file-video').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importVideos(f); };
 $('#file-layer').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importLayers(f); };
+$('#file-music').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; await musicAdd(f); toast('Música salva na biblioteca', 2000); openAudioHub(); };
 $('#file-audio').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) addAudioFromFile(f); };
 window.addEventListener('resize', () => renderTimeline());
 // iPhone: depois que o teclado fecha, o Safari deixa a página rolada alguns pixels e os toques passam a cair no lugar
