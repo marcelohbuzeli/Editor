@@ -63,7 +63,7 @@ function classificar(p: Pedido): "liberar" | "bloquear" | "ignorar" {
 type Plano = { plano: string | null; mensal: number; meses: number; creditos?: number; avulso?: boolean };
 function planoDo(p: Pedido): Plano {
   const nomes = [p.Subscription?.plan?.name, p.Product?.product_name, p.Product?.product_id].filter(Boolean).map(String);
-  for (const n of nomes) if (PLANOS[n]) return PLANOS[n];
+  for (const n of nomes) if (PLANOS[n] && typeof PLANOS[n].mensal === "number") return { meses: 12, ...PLANOS[n] };   // formato antigo (sem mensal) é ignorado
   const t = nomes.join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (/credito/.test(t)) {
     const n = Number((t.match(/(\d+)\s*credito/) ?? [])[1] ?? 0);

@@ -4918,6 +4918,7 @@ async function lerReferencia(f) {
     return out;
   } finally { URL.revokeObjectURL(url); }
 }
+const COMPRAR_CREDITOS = 'https://pay.kiwify.com.br/mJuCppG';   // Kiwify: "Meu Editor - 100 créditos de IA" (R$ 97)
 const semTranscricao = () => [...new Set(S.clips.map((c) => c.mediaId))].filter((m) => !(S.words[m] || []).length);
 async function openIA() {
   if (!S.clips.length) return toast('Adicione um vídeo primeiro', 2500);
@@ -4964,7 +4965,7 @@ async function openIA() {
     if (!est.isConnected) return;
     if (info.plano_sem_ia) { est.className = 'ia-estado erro'; est.innerHTML = '<b>Editar com IA é do plano Completo.</b> Seu plano tem o editor e a legenda automática.'; btn.textContent = 'Disponível no plano Completo'; return; }
     if (!info.ativa) { est.className = 'ia-estado config'; est.innerHTML = `<b>IA em configuração.</b> O botão será liberado em breve. Seus créditos: ${info.creditos}.`; btn.textContent = 'IA em configuração'; return; }
-    if (info.creditos < info.custo) { est.className = 'ia-estado erro'; est.textContent = `Sem créditos de IA (você tem ${info.creditos}). Compre mais créditos para continuar editando com IA.`; btn.textContent = 'Sem créditos'; return; }
+    if (info.creditos < info.custo) { est.className = 'ia-estado erro'; est.innerHTML = `Sem créditos de IA este mês (você tem ${info.creditos}).${info.recarga_em ? ' Seus créditos do mês voltam em ' + new Date(info.recarga_em).toLocaleDateString('pt-BR') + '.' : ''} <a href="${COMPRAR_CREDITOS}" target="_blank" rel="noopener">Comprar 100 créditos extras</a>`; btn.textContent = 'Sem créditos'; return; }
     est.className = 'ia-estado ok'; est.textContent = `IA pronta · você tem ${info.creditos} crédito(s) · um vídeo de até 1 min usa cerca de 1.`;
     if (falta.length) est.textContent += ' A fala é transcrita automaticamente antes da edição.';
     if (usoIA.length) est.textContent += ` · Este vídeo já usou ${fmtTokens(usoIA.reduce((a, x) => a + (x.total || 0), 0))} tokens em ${usoIA.length} edição(ões).`;
