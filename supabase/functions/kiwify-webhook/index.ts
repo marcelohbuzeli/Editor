@@ -10,7 +10,7 @@ const TOKEN = Deno.env.get("KIWIFY_TOKEN") ?? "";
 const APP_URL = Deno.env.get("APP_URL") ?? "https://marcelohbuzeli.github.io/Editor/";
 // Ex.: {"padrao":{"plano":"mensal","creditos":30},"Meu Editor Anual":{"plano":"anual","creditos":400}}
 // A chave é o nome do plano da assinatura ou do produto na Kiwify; "padrao" vale para o resto.
-const PLANOS: Record<string, { plano: string | null; creditos: number; avulso?: boolean }> = (() => {
+const PLANOS: Record<string, Plano> = (() => {
   try { return JSON.parse(Deno.env.get("KIWIFY_PLANOS") ?? "{}"); } catch { return {}; }
 })();
 
@@ -56,28 +56,27 @@ function classificar(p: Pedido): "liberar" | "bloquear" | "ignorar" {
   return "ignorar";
 }
 // Plano e créditos pelo NOME do plano/produto na Kiwify (o segredo KIWIFY_PLANOS, se tiver o nome exato, manda).
-// 1 crédito = US$ 0,10 de API no máximo (ver editar-ia). Teto de gasto por comprador:
-//   Completo anual 300 créditos (US$ 30/ano) · Completo mensal 25 por mês (US$ 30/ano)
-//   Pacote com todos os apps 500 créditos (US$ 50/ano) · Essencial 0 (sem IA)
-//   Pacote de créditos avulso: o número no nome ("Meu Editor - 100 créditos" → +100), não muda o plano.
-type Plano = { plano: string | null; creditos: number; avulso?: boolean };
+// 1 crédito = US$ 0,10 de API no máximo (ver editar-ia). A cota é MENSAL e não acumula (recarga todo mês):
+//   Meu Editor (anual)                25 por mês = 300/ano → teto US$ 30/ano
+//   Pacote com todos os apps (anual)  40 por mês = 480/ano → teto US$ 48/ano
+//   Pacote de créditos avulso: o número no nome ("Meu Editor - 100 créditos" → +100), não vence e não muda o plano.
+type Plano = { plano: string | null; mensal: number; meses: number; creditos?: number; avulso?: boolean };
 function planoDo(p: Pedido): Plano {
   const nomes = [p.Subscription?.plan?.name, p.Product?.product_name, p.Product?.product_id].filter(Boolean).map(String);
   for (const n of nomes) if (PLANOS[n]) return PLANOS[n];
   const t = nomes.join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (/credito/.test(t)) {
     const n = Number((t.match(/(\d+)\s*credito/) ?? [])[1] ?? 0);
-    return { plano: null, creditos: n > 0 ? n : 100, avulso: true };
+    return { plano: null, mensal: 0, meses: 0, creditos: n > 0 ? n : 100, avulso: true };
   }
-  if (/essencial/.test(t)) return { plano: "essencial", creditos: 0 };
-  if (/todos|pacote|combo|completao/.test(t)) return { plano: "completo", creditos: 500 };
-  if (/mensal/.test(t)) return { plano: "completo", creditos: 25 };
-  if (/completo|anual/.test(t)) return { plano: "completo", creditos: 300 };
-  return PLANOS.padrao ?? { plano: "completo", creditos: 25 };
+  const meses = /mensal/.test(t) ? 1 : 12;
+  if (/essencial/.test(t)) return { plano: "essencial", mensal: 0, meses };
+  if (/todos|pacote|combo|completao/.test(t)) return { plano: "todos", mensal: 40, meses };
+  return { plano: "completo", mensal: 25, meses };
 }
 
 async function acharUsuario(email: string) {
-  const { data } = await admin.from("perfis").select("id, creditos, status, kiwify").ilike("email", email).limit(1);
+  const { data } = await admin.from("perfis").select("id, creditos, vence_em, status, kiwify").ilike("email", email).limit(1);
   return data?.[0] ?? null;
 }
 
@@ -123,7 +122,7 @@ Deno.serve(async (req) => {
       if (!u) return json(200, { ok: true, acao, aviso: "usuário não existe" });
       const pb = planoDo(p);
       if (pb.avulso) {   // reembolso de pacote de créditos: tira os créditos, não bloqueia a conta
-        await admin.from("perfis").update({ creditos: Math.max(0, (u.creditos ?? 0) - pb.creditos), kiwify: resumo }).eq("id", u.id);
+        await admin.from("perfis").update({ creditos: Math.max(0, (u.creditos ?? 0) - (pb.creditos ?? 0)), kiwify: resumo }).eq("id", u.id);
         return json(200, { ok: true, acao: "estornar_creditos", usuario: u.id, creditos_removidos: pb.creditos });
       }
       await admin.from("perfis").update({ status: "bloqueado", kiwify: resumo }).eq("id", u.id);
@@ -139,13 +138,20 @@ Deno.serve(async (req) => {
       convite = c.convite;
       // o gatilho do banco cria o perfil; garante caso ainda não exista
       await admin.from("perfis").upsert({ id: c.id, email, nome }, { onConflict: "id", ignoreDuplicates: true });
-      u = { id: c.id, creditos: 0, status: "ativo", kiwify: {} };
+      u = { id: c.id, creditos: 0, vence_em: null, status: "ativo", kiwify: {} };
     }
-    const { error } = await admin.from("perfis")
-      .update({ status: "ativo", ...(pl.plano ? { plano: pl.plano } : {}), creditos: (u.creditos ?? 0) + pl.creditos, kiwify: resumo })
-      .eq("id", u.id);
+    let mud: Record<string, unknown>;
+    if (pl.avulso) mud = { status: "ativo", creditos: (u.creditos ?? 0) + (pl.creditos ?? 0) };
+    else {
+      // período pago: compra nova começa hoje; renovação soma a partir do fim atual (se ainda não venceu)
+      const base = u.vence_em && new Date(u.vence_em) > new Date() ? new Date(u.vence_em) : new Date();
+      const vence = new Date(base); vence.setMonth(vence.getMonth() + pl.meses); vence.setDate(vence.getDate() + 3);  // folga para a cobrança
+      const prox = new Date(); prox.setMonth(prox.getMonth() + 1);
+      mud = { status: "ativo", plano: pl.plano, mensal: pl.mensal, creditos_mes: pl.mensal, recarga_em: prox.toISOString(), vence_em: vence.toISOString() };
+    }
+    const { error } = await admin.from("perfis").update({ ...mud, kiwify: resumo }).eq("id", u.id);
     if (error) throw error;
-    return json(200, { ok: true, acao, usuario: u.id, plano: pl.plano, creditos_adicionados: pl.creditos, convite });
+    return json(200, { ok: true, acao, usuario: u.id, plano: pl.plano, mensal: pl.mensal, creditos_avulsos: pl.creditos ?? 0, convite });
   } catch (e) {
     // libera o reenvio da Kiwify se deu erro no meio
     await admin.from("kiwify_eventos").delete().eq("chave", chave);

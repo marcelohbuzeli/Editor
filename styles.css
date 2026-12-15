@@ -823,3 +823,11 @@ body.sem-projeto .home-nota { padding: 14px; }
   body.sem-projeto #toolbar { grid-area: toolbar; }
   body.sem-projeto .feed-novo { display: none; }
 }
+
+/* galeria de motions */
+.mo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-top: 10px; }
+.mo-item { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 14px; background: var(--panel-2, rgba(255,255,255,.05)); border: 1px solid var(--line, rgba(255,255,255,.08)); color: var(--ink); text-align: left; cursor: pointer; }
+.mo-item canvas { width: 100%; aspect-ratio: 9 / 16; border-radius: 10px; display: block; }
+.mo-item b { font-size: 13px; }
+.mo-item small { font-size: 11px; opacity: .65; line-height: 1.25; }
+.mo-item:active { transform: scale(.97); }

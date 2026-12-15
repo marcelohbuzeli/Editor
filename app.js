@@ -7,6 +7,7 @@ import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhas
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=28';
+import { MOTIONS, ICONES, motionById, drawMotion, previewMotion } from './motions.js?v=1';
 import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=35';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
 
@@ -481,7 +482,7 @@ function render(ctx, W, H, t, st, pre = false) {
   return false; // tocando: mantém o último quadro enquanto carrega
 }
 // há um texto de modelo (lettering) na tela neste instante? Aí a legenda sai: uma ideia por vez.
-const letteringAt = (t) => S.layers.some((L) => L.kind === 'text' && L.layout && t >= L.start && t < L.start + L.out - L.in);
+const letteringAt = (t) => S.layers.some((L) => ((L.kind === 'text' && L.layout) || L.kind === 'motion') && t >= L.start && t < L.start + L.out - L.in);
 let stillPreview = false; // prévia parada: textos de modelo aparecem completos para editar
 function renderFrame(ctx, W, H, t, r, v, pre = false) {
   stillPreview = pre && !E.playing;
@@ -766,10 +767,10 @@ function renderTimeline() {
   const ll = layerLanes(); tl.style.height = (ll.count * 40) + 'px'; tl.style.marginTop = ll.count ? '4px' : '0';
   for (const L of S.layers) {
     const el = document.createElement('div');
-    el.className = 'lay' + (L.kind === 'adjust' ? ' adj' : L.kind === 'text' ? ' txt' : '') + (S.sel?.type === 'layer' && S.sel.id === L.id ? ' sel' : '');
+    el.className = 'lay' + (L.kind === 'adjust' ? ' adj' : L.kind === 'text' || L.kind === 'motion' ? ' txt' : '') + (S.sel?.type === 'layer' && S.sel.id === L.id ? ' sel' : '');
     el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, lspan(L) * pps - 2) + 'px'; el.style.top = (ll.map.get(L.id) * 40) + 'px';
     const th = L.kind === 'image' ? images.get(L.srcId)?.url : media.get(L.srcId)?.thumb; if (th) el.style.backgroundImage = `url(${th})`;
-    el.innerHTML = (L.kind === 'adjust' ? '<span class="nm">Ajuste</span>' : L.kind === 'text' ? `<span class="nm">${L.layout ? 'Modelo' : 'Texto'}</span><span class="tx">${esc(stripMarks(L.text))}</span>` : `<span class="nm">${L.kind === 'image' ? 'Imagem' : 'Vídeo' + (lspd(L) !== 1 ? ' · ' + fmtSpd(lspd(L)) : '')}</span>`) + kfMarks(L, L.in, L.out, pps);
+    el.innerHTML = (L.kind === 'adjust' ? '<span class="nm">Ajuste</span>' : L.kind === 'motion' ? `<span class="nm">Motion · ${esc(motionById(L.m?.tipo)?.nome || '')}</span><span class="tx">${esc(stripMarks(L.m?.titulo || (L.m?.itens || []).join(' · ') || L.m?.valor || ''))}</span>` : L.kind === 'text' ? `<span class="nm">${L.layout ? 'Modelo' : 'Texto'}</span><span class="tx">${esc(stripMarks(L.text))}</span>` : `<span class="nm">${L.kind === 'image' ? 'Imagem' : 'Vídeo' + (lspd(L) !== 1 ? ' · ' + fmtSpd(lspd(L)) : '')}</span>`) + kfMarks(L, L.in, L.out, pps);
     el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } select('layer', L.id); };
     if (S.sel?.type === 'layer' && S.sel.id === L.id) addHandles(el);
     bindDrag(el, 'layer', L.id, spanOps(el, L, h, { free: L.kind !== 'video', maxOut: L.kind === 'video' ? (media.get(L.srcId)?.duration ?? Infinity) : Infinity }));
@@ -935,7 +936,7 @@ function renderToolbar() {
   } else if (sel?.type === 'layer') {
     const lk = S.layers.find((x) => x.id === sel.id)?.kind;
     items = [
-      lk === 'adjust' ? ['contrast', 'Ajustes', () => openColor('layer', sel.id)] : lk === 'text' ? ['edit', 'Editar texto', () => openTextSheet(sel.id)] : ['sliders', 'Ajustar', () => openLayerSheet(sel.id)],
+      lk === 'adjust' ? ['contrast', 'Ajustes', () => openColor('layer', sel.id)] : lk === 'motion' ? ['edit', 'Editar motion', () => openMotionSheet(sel.id)] : lk === 'text' ? ['edit', 'Editar texto', () => openTextSheet(sel.id)] : ['sliders', 'Ajustar', () => openLayerSheet(sel.id)],
       ...(lk === 'video' ? [['gauge', 'Velocidade', () => openLayerSheet(sel.id)]] : []),
       ...(lk === 'video' || lk === 'image' ? [['film', 'Para trilha principal', () => layerToMain(sel.id)]] : []),
       ['scissors', 'Dividir', () => splitLayer(sel.id)], ['trimL', 'Cortar início', () => trimLayer(sel.id, 'start')], ['trimR', 'Cortar fim', () => trimLayer(sel.id, 'end')],
@@ -952,7 +953,7 @@ function renderToolbar() {
   } else {
     items = [
       ['plus', 'Novo', () => $('#file-video').click()], ...(S.clips.length ? [['scissors', 'Dividir', splitAtPlayhead]] : []), ['music', 'Áudio', openAudioHub],
-      ['type', 'Texto', () => openCaptions('livre')], ['layers', 'Camada', () => $('#file-layer').click()],
+      ['type', 'Texto', () => openCaptions('livre')], ['sparkle', 'Motions', openMotionGallery], ['layers', 'Camada', () => $('#file-layer').click()],
       ['contrast', 'Ajustes', addAdjustLayer],
     ];
   }
@@ -2165,6 +2166,7 @@ function drawLayers(ctx, W, H, t, pre) {
     let src, sw, sh;
     if (L.kind === 'adjust') continue;
     if (L.kind === 'text') { drawTextLayer(ctx, W, H, L, t, pre); continue; }
+    if (L.kind === 'motion') { drawMotion(ctx, W, H, L, L.in + (t - L.start), { parado: stillPreview }); continue; }
     if (L.kind === 'image') { const im = images.get(L.srcId); if (!im) continue; src = pre && !E.exporting ? (im.pv || im.img) : im.img; sw = im.w; sh = im.h; }
     else { const v = layerEls.get(L.id); if (!v || v.readyState < 2) continue; src = v; sw = v.videoWidth; sh = v.videoHeight; }
     if (!sw || !sh) continue;
@@ -2437,6 +2439,7 @@ function layerLanes() {
 function openLayerSheet(id) {
   const L = S.layers.find((x) => x.id === id); if (!L) return;
   if (L.kind === 'text') return openTextSheet(id);
+  if (L.kind === 'motion') return openMotionSheet(id);
   const isImg = L.kind === 'image', T = kfTarget({ type: 'layer', id });
   openSheet('layer', isImg ? 'Camada de imagem' : 'Camada de vídeo', `
     ${rangeRow('ls', 'Tamanho', 5, 150, 1, Math.round(kfGet(T, 'scale') * 100), pctf, isImg ? 50 : 100)}
@@ -4382,7 +4385,7 @@ async function restoreProject() {
     if (S.fx.fadeOut?.on && S.clips.length) { const lc = S.clips[S.clips.length - 1]; lc.vfo = S.fx.fadeOut.dur; lc.vfa = S.fx.fadeAudio !== false; }
     S.fx.fadeIn.on = false; S.fx.fadeOut.on = false;
     for (const im of p.images || []) { const file = await dbGet('file:' + im.id); if (file) { try { images.set(im.id, await loadImage(file, im.id)); } catch {} } }
-    S.layers = S.layers.filter((l) => (l.kind === 'adjust' || l.kind === 'text' ? true : l.kind === 'image' ? images.has(l.srcId) : media.has(l.srcId)));
+    S.layers = S.layers.filter((l) => (l.kind === 'adjust' || l.kind === 'text' || l.kind === 'motion' ? true : l.kind === 'image' ? images.has(l.srcId) : media.has(l.srcId)));
     S.clips = S.clips.filter((c) => media.has(c.mediaId));
     S.audios = S.audios.filter((a) => buffers.has(a.bufferId));
     S.words = p.words || {}; S.aspect = p.aspect; S.t = clamp(p.t || 0, 0, total()); galeria = p.galeria || null; versoes = p.versoes || []; usoIA = p.usoIA || [];
@@ -4832,7 +4835,7 @@ async function openConfig() {
   const refRow = (r = {}, i) => `<div class="kit-ref" data-ref="${i}"><input class="tx-in kit-in" data-k="link" placeholder="Link do vídeo (Instagram, YouTube, Drive…)" value="${esc(r.link || '')}"><input class="tx-in kit-in" data-k="nota" placeholder="O que você gosta nele (ritmo, legenda, cortes…)" value="${esc(r.nota || '')}"><button class="mini" data-rm="${i}" aria-label="Remover">${ic('x')}</button></div>`;
   openSheet('config', 'Configurações', `
     <div class="sec">Sua conta</div>
-    <p class="note"><b>${esc(p.email || '')}</b><br>Plano: ${esc(p.plano || '—')} · Créditos de IA: <b>${p.creditos ?? 0}</b></p>
+    <p class="note"><b>${esc(p.email || '')}</b><br>Plano: ${esc(p.plano || '—')} · Créditos de IA: <b>${(p.creditos ?? 0) + (p.creditos_mes ?? 0)}</b>${p.mensal ? ` (${p.mensal} por mês${p.recarga_em ? ', recarrega em ' + new Date(p.recarga_em).toLocaleDateString('pt-BR') : ''})` : ''}</p>
     <div class="chips"><button class="chip" id="cf-senha">Trocar senha</button><a class="chip" href="instalar.html">${inlineIc('expand', 12)} Instalar no iPhone</a><button class="chip" id="cf-sair">Sair</button></div>
     <div class="sec">Kit da marca</div>
     <p class="note">A IA usa este kit para editar no seu estilo. Fica salvo na sua conta.</p>
@@ -4931,7 +4934,7 @@ async function openIA() {
     <div class="sec">Referência (opcional)</div>
     <div class="chips"><button class="chip" id="ia-ref-b">${inlineIc('plus', 12)} Imagem ou vídeo</button><span class="note" id="ia-ref-n">${iaRef ? esc(iaRef.nome) + (iaRef.imgs?.length > 1 ? ` (${iaRef.imgs.length} quadros)` : '') : 'A IA copia o estilo: legenda, lettering e ritmo.'}</span>${iaRef ? '<button class="chip" id="ia-ref-x">Tirar</button>' : ''}</div>
     <input type="file" id="ia-ref-f" accept="image/*,video/*" hidden>
-    <div class="row"><label>Motion (textos animados)</label><span class="spacer"></span><input type="checkbox" class="tg" id="ia-motion" ${F.motion ? 'checked' : ''}></div>
+    <div class="row"><label>Motion (textos e grafismos animados)</label><span class="spacer"></span><input type="checkbox" class="tg" id="ia-motion" ${F.motion ? 'checked' : ''}></div>
     <div class="sec">Duração alvo</div>
     <div class="chips">${IA_DUR.map((d) => `<button class="chip ${F.duracao === d ? 'on' : ''}" data-dur="${d}">${d ? d + ' s' : 'Livre'}</button>`).join('')}</div>
     <button class="btn primary" id="ia-ir" disabled>Editar com IA</button>
@@ -5036,6 +5039,67 @@ async function addSfxEm(nomeSom, t) {
   return true;
 }
 // Aplica a receita da IA com as funções do agente. Tudo num passo só de desfazer.
+// ---------- Motions (grafismos animados, estilo HyperFrames, desenhados no canvas) ----------
+// Cor da marca: a primeira cor do kit que não seja branco nem preto (destaque, principal, secundária).
+// Sem cor de marca, o motion fica em preto e branco (branco com sombra; preto em fundo muito claro).
+function corMarca(kitRaw) {
+  const c = kitRaw?.cores || {};
+  for (const k of ['destaque', 'primaria', 'secundaria']) {
+    const v = String(c[k] || '').toUpperCase();
+    if (/^#[0-9A-F]{6}$/.test(v) && !['#FFFFFF', '#000000', '#111111', '#FFD84D'].includes(v)) return v;   // #FFD84D = amarelo padrão do kit vazio
+  }
+  return null;
+}
+async function corMarcaAtual() { try { return corMarca((await conta.perfil())?.kit); } catch { return null; } }
+function novoMotion(tipo, t, dur, dados = {}, cor = {}) {
+  const def = motionById(tipo) || MOTIONS[0];
+  return { id: uid(), kind: 'motion', start: +t.toFixed(2), in: 0, out: clamp(dur, 0.8, 8), m: { tipo: def.id, posicao: 'baixo', ...def.ex, ...dados }, cor: { ink: 'auto', acc: null, ...cor } };
+}
+async function openMotionGallery() {
+  if (!S.clips.length) return toast('Adicione um vídeo primeiro', 2500);
+  const acc = await corMarcaAtual();
+  openSheet('motions', 'Motions', `
+    <p class="note">Grafismos animados que entram só no trecho em que aparecem. Usam a cor da sua marca (kit) e, sem cor, ficam em preto e branco com contraste automático.</p>
+    <div class="mo-grid">${MOTIONS.map((m) => `<button class="mo-item" data-mo="${m.id}"><canvas width="216" height="384"></canvas><b>${esc(m.nome)}</b><small>${esc(m.desc)}</small></button>`).join('')}</div>`, (b) => {
+    b.querySelectorAll('[data-mo]').forEach((el) => {
+      previewMotion(el.querySelector('canvas'), el.dataset.mo, { acc });
+      el.onclick = () => {
+        commit(); const L = novoMotion(el.dataset.mo, S.t, 3, {}, { acc });
+        S.layers.push(L); S.sel = { type: 'layer', id: L.id }; refresh(); openMotionSheet(L.id);
+      };
+    });
+  });
+}
+function openMotionSheet(id) {
+  const L = S.layers.find((x) => x.id === id); if (!L || L.kind !== 'motion') return;
+  const m = L.m, def = motionById(m.tipo) || MOTIONS[0];
+  const usaItens = ['lista', 'comparacao'].includes(m.tipo), usaValor = ['numero', 'passos', 'barra', 'grafico', 'tempo'].includes(m.tipo);
+  const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias' }[m.tipo] || '';
+  openSheet('motion', 'Motion · ' + def.nome, `
+    <div class="sec">Texto</div><input class="tx-in" id="mo-tit" value="${esc(m.titulo || '')}" placeholder="Frase do motion (use *asteriscos* para destacar)">
+    ${usaValor ? `<div class="sec">Valor</div><input class="tx-in" id="mo-val" value="${esc(m.valor || '')}" placeholder="${dicaValor}">` : ''}
+    ${usaItens ? `<div class="sec">${m.tipo === 'comparacao' ? 'Errado e certo (uma linha cada)' : 'Itens (um por linha, até 4)'}</div><textarea class="tx-in" id="mo-it" rows="4">${esc((m.itens || []).join('\n'))}</textarea>` : ''}
+    ${m.tipo === 'icone' ? `<div class="sec">Ícone</div><div class="chips">${ICONES.map((i) => `<button class="chip ${m.icone === i ? 'on' : ''}" data-ic="${i}">${i}</button>`).join('')}</div>` : ''}
+    <div class="sec">Posição</div><div class="chips">${[['alto', 'Em cima'], ['meio', 'Meio'], ['baixo', 'Embaixo']].map(([k, l]) => `<button class="chip ${(m.posicao || 'baixo') === k ? 'on' : ''}" data-pos="${k}">${l}</button>`).join('')}</div>
+    <div class="sec">Cor do texto</div><div class="chips">${[['auto', 'Automática'], ['#FFFFFF', 'Branco'], ['#111111', 'Preto']].map(([k, l]) => `<button class="chip ${(L.cor?.ink || 'auto') === k ? 'on' : ''}" data-ink="${k}">${l}</button>`).join('')}</div>
+    <div class="sec">Cor de destaque</div>
+    <div class="row"><label>Usar cor de destaque</label><span class="spacer"></span><input type="checkbox" class="tg" id="mo-acc-on" ${L.cor?.acc ? 'checked' : ''}><input type="color" id="mo-acc" value="${esc(L.cor?.acc || '#7CFF4F')}" style="margin-left:10px"></div>
+    <p class="note">Sem destaque, o motion fica em preto e branco. A cor da marca vem do kit (Configurações → Kit da marca). A duração muda puxando as bordas na linha do tempo.</p>
+    <button class="btn danger" id="mo-del">${inlineIc('trash')} Apagar motion</button>`, (b) => {
+    const mud = (fn) => { commit(); fn(); refresh(); };
+    $('#mo-tit', b).oninput = (e) => { m.titulo = e.target.value.slice(0, 80); refresh(); };
+    const v = $('#mo-val', b); if (v) v.oninput = (e) => { m.valor = e.target.value.slice(0, 20); refresh(); };
+    const it = $('#mo-it', b); if (it) it.oninput = (e) => { m.itens = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 4); refresh(); };
+    b.querySelectorAll('[data-ic]').forEach((el) => el.onclick = () => mud(() => { m.icone = el.dataset.ic; b.querySelectorAll('[data-ic]').forEach((x) => x.classList.toggle('on', x === el)); }));
+    b.querySelectorAll('[data-pos]').forEach((el) => el.onclick = () => mud(() => { m.posicao = el.dataset.pos; b.querySelectorAll('[data-pos]').forEach((x) => x.classList.toggle('on', x === el)); }));
+    b.querySelectorAll('[data-ink]').forEach((el) => el.onclick = () => mud(() => { L.cor = { ...L.cor, ink: el.dataset.ink }; b.querySelectorAll('[data-ink]').forEach((x) => x.classList.toggle('on', x === el)); }));
+    const on = $('#mo-acc-on', b), cor = $('#mo-acc', b);
+    on.onchange = () => mud(() => { L.cor = { ...L.cor, acc: on.checked ? cor.value.toUpperCase() : null }; });
+    cor.oninput = () => { if (on.checked) { L.cor = { ...L.cor, acc: cor.value.toUpperCase() }; refresh(); } };
+    $('#mo-del', b).onclick = () => { commit(); S.layers = S.layers.filter((x) => x !== L); S.sel = null; closeSheet(); refresh(); };
+  });
+}
+
 async function aplicarReceita(r, F = {}) {
   const A = window.__agente; if (!A) throw new Error('agente indisponível');
   const P = A.palavras(), n = P.length; if (!n) throw new Error('sem transcrição');
@@ -5113,9 +5177,24 @@ async function aplicarReceita(r, F = {}) {
     Ly.anim = { in: presetByName(x.animacao_entrada) ? x.animacao_entrada : IA_ENTRA[0], out: presetByName(x.animacao_saida) ? x.animacao_saida : IA_SAI[0] };
     livre = t + dur + 0.4; textos++;
   }
+  // motions (grafismos): no momento da fala, sem sobrepor lettering nem outro motion; cor da marca ou preto e branco
+  let motions = 0;
+  S.layers = S.layers.filter((x) => !(x.kind === 'motion' && x.ia));
+  if (F.motion !== false) {
+    const acc = corMarca(kitP), ocupado = S.layers.filter((x) => x.kind === 'text' && x.layout).map((x) => [x.start, x.start + lspan(x)]);
+    for (const x of [...(r.motions || [])].sort((a, b) => a.palavra - b.palavra).slice(0, 10)) {
+      const t = tl(x.palavra); if (t == null || !motionById(x.tipo)) continue;
+      const fimP = ok(x.palavra_fim) && x.palavra_fim >= x.palavra ? x.palavra_fim : null, tf = fimP != null ? tl(fimP) : null;
+      const dur = clamp(tf != null && tf > t ? tf - t + 0.6 : 3, 1.8, 6);
+      if (ocupado.some(([a, b]) => t < b + 0.2 && t + dur > a - 0.2)) continue;
+      const pos = ['alto', 'meio', 'baixo'].includes(x.posicao) ? x.posicao : 'baixo';
+      const L = novoMotion(x.tipo, t, dur, { titulo: String(x.titulo || '').slice(0, 80), valor: String(x.valor || '').slice(0, 20), itens: (x.itens || []).map(String).slice(0, 4), icone: ICONES.includes(x.icone) ? x.icone : 'dinheiro', posicao: pos }, { acc });
+      L.ia = true; S.layers.push(L); ocupado.push([t, t + dur]); motions++;
+    }
+  }
   A.aplicar(); savePrefs();
   const dur = total();
-  return `${S.clips.length} cortes, ${dur.toFixed(0)} s` + (comb ? `, ${comb} frase(s) de efeito` : '') + (sons ? `, ${sons} som(ns)` : '') + (textos ? `, ${textos} texto(s)` : '') + (r.resumo ? ` — ${r.resumo}` : '');
+  return `${S.clips.length} cortes, ${dur.toFixed(0)} s` + (comb ? `, ${comb} frase(s) de efeito` : '') + (sons ? `, ${sons} som(ns)` : '') + (textos ? `, ${textos} texto(s)` : '') + (motions ? `, ${motions} motion(s)` : '') + (r.resumo ? ` — ${r.resumo}` : '');
 }
 
 // ---------- Aviso no iPhone: abrir pelo app instalado ----------

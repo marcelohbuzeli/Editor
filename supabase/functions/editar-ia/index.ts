@@ -56,6 +56,12 @@ const RECEITA = obj({
     layout: { type: "string", enum: ["script", "par", "revista", "assinatura", "bloco", "mix", "etiqueta", "eco", "espacado"] },
     animacao_entrada: str, animacao_saida: str,
   })),
+  motions: arr(obj({                                                 // grafismos animados (motions), no momento da fala
+    tipo: { type: "string", enum: ["numero", "lista", "passos", "comparacao", "barra", "grafico", "alerta", "cta", "pergunta", "tempo", "icone", "grifo"] },
+    palavra: int, palavra_fim: int, titulo: str, valor: str, itens: arr(str),
+    icone: { type: "string", enum: ["dinheiro", "coracao", "raio", "estrela", "check", "x", "foguete", "relogio", "olho", "cadeado"] },
+    posicao: { type: "string", enum: ["alto", "meio", "baixo"] },
+  })),
 });
 
 // Prompt de sistema estável (fica em cache): nada que mude por pedido entra aqui.
@@ -134,6 +140,25 @@ Como montar a receita:
      quando a referência põe o título no topo; "meio" NUNCA em vídeo de fala (cobre o rosto).
    - animacao_entrada e animacao_saida: SEMPRE preencha, só com nomes da lista recebida. Entrada rápida e limpa
      (blur-in, fade-up, scale-in) em modelos elegantes; com mola (elastic-rise, expand-snap, slide-bounce) em impacto.
+10. motions (GRAFISMOS animados, além do lettering): só quando o formulário tem motion = true; sem motion, motions = [].
+   Leia o ROTEIRO/fala e coloque um motion onde a fala TEM um dado visual, no momento exato em que ele é dito:
+   - numero: a fala cita um número/valor/resultado ("faturei 10 mil", "3 vezes mais"). valor = "R$ 10 mil", "3x"; titulo = o que o número é, curto.
+   - lista: a fala enumera 2 a 4 coisas ("constância, estratégia e paciência"). itens = cada coisa em 1 a 3 palavras; titulo opcional.
+   - passos: "primeiro…", "passo 2…". valor = "atual/total" (ex.: "2/3"); titulo = o passo em poucas palavras.
+   - comparacao: erro × acerto, antes × depois. itens = [o errado, o certo], cada um com até 4 palavras.
+   - barra: porcentagem ("87% desistem"). valor = "87%"; titulo = o resto da frase curta.
+   - grafico: crescimento, aumento ("dobrou as vendas"). valor = "+100%" ou "2x"; titulo curto.
+   - alerta: erro grave, "pare de", "cuidado". titulo = o aviso curto.
+   - cta: chamada para ação no fim ("comenta EU QUERO", "link na bio"). titulo = a ação, curta.
+   - pergunta: pergunta retórica para o público. titulo = a pergunta curta.
+   - tempo: prazo ("em 30 dias"). valor = "30 dias"; titulo = o que acontece nesse prazo.
+   - icone: ideia que um ícone resume (dinheiro, amor, rapidez, segurança…). icone + titulo curto (use *asteriscos* no destaque).
+   - grifo: a frase-chave do vídeo, com a palavra principal entre *asteriscos*.
+   Quantidade: 1 motion a cada 8 a 12 s do vídeo final (vídeo de 30 s: 2 a 3), só onde houver o gatilho acima; melhor
+   nenhum do que um forçado. palavra = início da frase que cita o dado, palavra_fim = fim dessa frase (o motion fica na tela
+   enquanto ela é falada). NUNCA no mesmo trecho de um lettering (textos): quando um trecho pede motion, prefira o motion e
+   tire o lettering dali. A legenda some sozinha enquanto o motion aparece. posicao: mesma regra do lettering (rosto em
+   cima → "baixo"). Textos curtos, sem pontuação final. Campos que o tipo não usa: "" ou [].
 QUADROS DO VÍDEO DO USUÁRIO (quando vierem): olhe onde está o rosto e o corpo em cada quadro (faixa de cima, do meio
    ou de baixo da tela, em %) e o que mais importa na imagem (produto, mãos, tela). A legenda e cada lettering vão na
    faixa LIVRE, sem cobrir o rosto em nenhum quadro do trecho: rosto em cima ou no meio (o normal) → posicao "baixo";
@@ -149,13 +174,13 @@ REFERÊNCIA (quando vierem imagens): são quadros de um vídeo ou uma imagem que
    (e) o ritmo: cortes secos, zoom, transições. Se a referência quase não tem legenda corrida, mesmo assim escolha
    o modelo mais parecido (o lettering usa o modelo da legenda) e use destaques = [] e combinacoes = [].
    No resumo, diga em 1 frase o que você copiou da referência.
-10. Objetivo:
+11. Objetivo:
    - Reels venda: gancho de dor/desejo nos 2 s iniciais, prova, CTA claro no fim.
    - Reels crescimento / seguidores: gancho forte, ritmo rápido, CTA de seguir/compartilhar.
    - Reels autoridade: ritmo mais calmo, destaques em conceitos e números.
    - Anúncio venda / leads / tráfego / alcance: o mais curto possível, benefício cedo, CTA explícito.
    Respeite a duração alvo: se a fala passar muito, corte trechos menos importantes (mantendo o sentido).
-11. resumo: 1–2 frases em português simples dizendo o que você fez (sem jargão técnico).
+12. resumo: 1–2 frases em português simples dizendo o que você fez (sem jargão técnico).
 Responda só com a receita.`;
 
 Deno.serve(async (req) => {
@@ -172,10 +197,12 @@ Deno.serve(async (req) => {
   });
   const { data: u, error: ue } = await sb.auth.getUser(jwt);
   if (ue || !u?.user) return json(401, { codigo: "sem_login", mensagem: "Sessão expirada. Entre de novo." });
-  const { data: perfil } = await sb.from("perfis").select("creditos, status, plano").eq("id", u.user.id).single();
+  await sb.rpc("recarregar_creditos").then(() => {}, () => {});   // cota do mês (plano anual) antes de ler o saldo
+  const { data: pf } = await sb.from("perfis").select("creditos, creditos_mes, mensal, recarga_em, status, plano").eq("id", u.user.id).single();
+  const perfil = pf ? { ...pf, creditos: (pf.creditos ?? 0) + (pf.creditos_mes ?? 0) } : null;
   if (!perfil || perfil.status !== "ativo") return json(403, { codigo: "bloqueado", mensagem: "Seu acesso está bloqueado." });
 
-  if (req.method === "GET") return json(200, { ativa: !!chave, custo: CUSTO, credito_usd: CREDITO_USD, creditos: perfil.creditos, plano: perfil.plano, plano_sem_ia: semIA(perfil.plano) });
+  if (req.method === "GET") return json(200, { ativa: !!chave, custo: CUSTO, credito_usd: CREDITO_USD, creditos: perfil.creditos, mensal: perfil.mensal, recarga_em: perfil.recarga_em, plano: perfil.plano, plano_sem_ia: semIA(perfil.plano) });
   if (req.method !== "POST") return json(405, { codigo: "metodo", mensagem: "use POST" });
 
   if (semIA(perfil.plano)) return json(403, { codigo: "plano", mensagem: "Editar com IA é do plano Completo." });
@@ -266,8 +293,8 @@ Deno.serve(async (req) => {
   let gasto = Math.min(devido, perfil.creditos);
   let { data: saldo, error: ge } = await sb.rpc("gastar_creditos", { qtd: gasto });
   if (ge) {   // o saldo mudou no meio (outra edição ao mesmo tempo): tenta com o que sobrou
-    const { data: p2 } = await sb.from("perfis").select("creditos").eq("id", u.user.id).single();
-    gasto = Math.min(devido, p2?.creditos ?? 0);
+    const { data: p2 } = await sb.from("perfis").select("creditos, creditos_mes").eq("id", u.user.id).single();
+    gasto = Math.min(devido, (p2?.creditos ?? 0) + (p2?.creditos_mes ?? 0));
     if (gasto < 1) return json(402, { codigo: "sem_creditos", mensagem: "Sem créditos de IA." });
     ({ data: saldo, error: ge } = await sb.rpc("gastar_creditos", { qtd: gasto }));
     if (ge) return json(402, { codigo: "sem_creditos", mensagem: "Sem créditos de IA." });

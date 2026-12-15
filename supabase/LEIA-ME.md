@@ -33,12 +33,14 @@ Projeto: `ebtyzwsujufkdgxkbiho` (São Paulo, plano grátis). Separado do Dashpla
 Cada edição gasta pelo custo real da API: 1 crédito = US$ 0,10 (mínimo 1 por edição; vídeo longo gasta mais).
 Assim o gasto máximo por comprador é o número de créditos × US$ 0,10.
 
+A cota é mensal e não acumula (todo mês volta para o valor do plano, durante o período pago).
+Pacotes avulsos não vencem e são gastos depois da cota do mês (migração `20261215000001_creditos_mensais.sql`).
+
 | nome do plano/produto na Kiwify contém | plano | créditos | teto de API |
 |---|---|---|---|
-| "Essencial" | essencial (sem IA) | 0 | US$ 0 |
-| "Mensal" (Completo) | completo | 25 por mês | US$ 30/ano |
-| "Completo" ou "Anual" | completo | 300 por ano | US$ 30/ano |
-| "Todos", "Pacote" ou "Combo" | completo | 500 por ano | US$ 50/ano |
+| (qualquer outro, ex.: "Anual Completo") | completo | 25 por mês | US$ 30/ano |
+| "Todos", "Pacote" ou "Combo" | todos | 40 por mês | US$ 48/ano |
+| "Essencial" (não vendido mais) | essencial (sem IA) | 0 | US$ 0 |
 | "créditos" (ex.: "Meu Editor - 100 créditos") | não muda | o número do nome | US$ 0,10 cada |
 
 Reembolso de pacote de créditos tira os créditos (não bloqueia a conta).

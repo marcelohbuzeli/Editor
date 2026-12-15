@@ -1,6 +1,6 @@
 // Cache do app para abrir rápido e funcionar sem internet
 const CACHE = 'corte-v54';
-const ASSETS = ['./', 'index.html', 'instalar.html', 'styles.css', 'app.js', 'estilos.js', 'animacoes.js', 'conta.js', 'agente.js', 'textorico.js', 'transicoes.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png', 'sfx/filmburn.mp3', 'vendor/mp4box.all.min.js', 'vendor/mp4-muxer.min.js', 'sfx/lib/index.json'];
+const ASSETS = ['./', 'index.html', 'instalar.html', 'styles.css', 'app.js', 'estilos.js', 'animacoes.js', 'conta.js', 'agente.js', 'motions.js', 'textorico.js', 'transicoes.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png', 'sfx/filmburn.mp3', 'vendor/mp4box.all.min.js', 'vendor/mp4-muxer.min.js', 'sfx/lib/index.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).catch(() => {}));

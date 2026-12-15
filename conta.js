@@ -66,7 +66,7 @@ export async function sbReq(path, opt = {}) {
 export async function perfil(forcar = false) {
   if (perfilCache && !forcar) return perfilCache;
   const ses = await sessao(); if (!ses) return null;
-  const r = await sbReq(`/rest/v1/perfis?id=eq.${ses.user.id}&select=id,email,nome,plano,creditos,status,kit`);
+  const r = await sbReq(`/rest/v1/perfis?id=eq.${ses.user.id}&select=id,email,nome,plano,creditos,creditos_mes,mensal,recarga_em,status,kit`);
   perfilCache = (await r.json())[0] || null; return perfilCache;
 }
 export async function salvarKit(kit) {
