@@ -4923,7 +4923,6 @@ async function openIA() {
   const falta = semTranscricao();
   openSheet('ia', 'Editar com IA', `
     <div id="ia-estado" class="ia-estado">Verificando a IA…</div>
-    ${falta.length ? `<p class="note">Antes, gere a legenda: a IA edita a partir da transcrição da fala.</p><button class="btn" id="ia-leg">${inlineIc('type')} Gerar legenda primeiro</button>` : ''}
     <div class="sec">Formato</div>
     <div class="chips"><button class="chip ${F.formato === 'reels' ? 'on' : ''}" data-fmt="reels">Reels</button><button class="chip ${F.formato === 'anuncio' ? 'on' : ''}" data-fmt="anuncio">Anúncio</button></div>
     <div class="sec">Objetivo</div><div class="chips" id="ia-obj">${objChips()}</div>
@@ -4948,7 +4947,6 @@ async function openIA() {
     $('#ia-motion', b).onchange = (e) => { F.motion = e.target.checked; salvarF(); };
     $('#ia-ideia', b).oninput = (e) => { F.ideia = e.target.value; salvarF(); };
     $('#ia-rot', b).oninput = (e) => { F.roteiro = e.target.value; salvarF(); };
-    const leg = $('#ia-leg', b); if (leg) leg.onclick = () => openCaptions('gerar');
     $('#ia-ref-b', b).onclick = () => $('#ia-ref-f', b).click();
     const rx = $('#ia-ref-x', b); if (rx) rx.onclick = () => { iaRef = null; openIA(); };
     $('#ia-ref-f', b).onchange = async (e) => {
@@ -4961,15 +4959,21 @@ async function openIA() {
     try { info = await (await sbReq('/functions/v1/editar-ia')).json(); }
     catch (e) { est.className = 'ia-estado erro'; est.textContent = e.codigo === 'bloqueado' ? 'Seu acesso está bloqueado.' : 'Não consegui falar com a IA: ' + e.message; return; }
     if (!est.isConnected) return;
+    if (info.plano_sem_ia) { est.className = 'ia-estado erro'; est.innerHTML = '<b>Editar com IA é do plano Completo.</b> Seu plano tem o editor e a legenda automática.'; btn.textContent = 'Disponível no plano Completo'; return; }
     if (!info.ativa) { est.className = 'ia-estado config'; est.innerHTML = `<b>IA em configuração.</b> O botão será liberado em breve. Seus créditos: ${info.creditos}.`; btn.textContent = 'IA em configuração'; return; }
-    if (info.creditos < info.custo) { est.className = 'ia-estado erro'; est.textContent = `Sem créditos de IA (você tem ${info.creditos}, precisa de ${info.custo}).`; btn.textContent = 'Sem créditos'; return; }
-    est.className = 'ia-estado ok'; est.textContent = `IA pronta · você tem ${info.creditos} crédito(s) · cada edição usa ${info.custo}.`;
+    if (info.creditos < info.custo) { est.className = 'ia-estado erro'; est.textContent = `Sem créditos de IA (você tem ${info.creditos}). Compre mais créditos para continuar editando com IA.`; btn.textContent = 'Sem créditos'; return; }
+    est.className = 'ia-estado ok'; est.textContent = `IA pronta · você tem ${info.creditos} crédito(s) · um vídeo de até 1 min usa cerca de 1.`;
+    if (falta.length) est.textContent += ' A fala é transcrita automaticamente antes da edição.';
     if (usoIA.length) est.textContent += ` · Este vídeo já usou ${fmtTokens(usoIA.reduce((a, x) => a + (x.total || 0), 0))} tokens em ${usoIA.length} edição(ões).`;
-    btn.textContent = `Editar com IA (${info.custo} crédito${info.custo > 1 ? 's' : ''})`; btn.disabled = !!falta.length;
+    btn.textContent = 'Editar com IA'; btn.disabled = false;
     btn.onclick = async () => {
-      if (semTranscricao().length) return toast('Gere a legenda primeiro', 2500);
-      btn.disabled = true; btn.textContent = 'A IA está editando… (até 1 min)';
+      btn.disabled = true;
       try {
+        // 1º passo: transcreve a fala sozinho (antes era preciso gerar a legenda à mão)
+        if (semTranscricao().length) {
+          await transcribeAll((msg, pct) => { btn.textContent = msg.replace(/…$/, '') + (pct != null ? ` ${Math.round(pct)}%` : '') + '…'; });
+        }
+        btn.textContent = 'A IA está editando… (até 1 min)';
         const r = await pedirReceita(F);
         const resumo = await aplicarReceita(r.receita, F);
         if (r.uso) { usoIA.push({ em: Date.now(), ...r.uso }); saveSoon(); console.info('Editar com IA · tokens deste vídeo', r.uso); }
@@ -4977,7 +4981,8 @@ async function openIA() {
         closeSheet(); toast(`Pronto! ${resumo} · ${r.creditos} crédito(s) restante(s)${r.uso ? ` · ${fmtTokens(r.uso.total)} tokens` : ''}`, 6000);
       } catch (e) {
         btn.disabled = false; btn.textContent = 'Tentar de novo';
-        est.className = 'ia-estado ' + (e.codigo === 'ia_em_configuracao' ? 'config' : 'erro'); est.textContent = e.message;
+        est.className = 'ia-estado ' + (e.codigo === 'ia_em_configuracao' ? 'config' : 'erro');
+        est.textContent = e.precisaChave ? 'A transcrição está em manutenção. Tente de novo em alguns minutos.' : e.message;
       }
     };
   });

@@ -9,7 +9,12 @@
 import Anthropic from "npm:@anthropic-ai/sdk@0.71.0";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
+// Créditos pelo custo REAL de cada edição: 1 crédito = US$ 0,10 de API (segredo CREDITO_USD muda o valor).
+// Toda edição gasta no mínimo 1 (CUSTO_IA). Assim o teto de gasto por comprador é exato:
+// 300 créditos = no máximo US$ 30; 500 créditos = no máximo US$ 50.
 const CUSTO = Number(Deno.env.get("CUSTO_IA") ?? "1") || 1;
+const CREDITO_USD = Number(Deno.env.get("CREDITO_USD") ?? "0.10") || 0.1;
+const semIA = (plano: unknown) => /essencial/i.test(String(plano ?? ""));
 const MODELO = "claude-opus-5-5";
 // preço de tabela do Claude Opus 5.5 (US$ por 1 milhão de tokens), só para estimar o custo de cada vídeo
 const PRECO = { entrada: 4, saida: 20, cache_leitura: 0.2, cache_escrita: 5 };
@@ -170,9 +175,10 @@ Deno.serve(async (req) => {
   const { data: perfil } = await sb.from("perfis").select("creditos, status, plano").eq("id", u.user.id).single();
   if (!perfil || perfil.status !== "ativo") return json(403, { codigo: "bloqueado", mensagem: "Seu acesso está bloqueado." });
 
-  if (req.method === "GET") return json(200, { ativa: !!chave, custo: CUSTO, creditos: perfil.creditos });
+  if (req.method === "GET") return json(200, { ativa: !!chave, custo: CUSTO, credito_usd: CREDITO_USD, creditos: perfil.creditos, plano: perfil.plano, plano_sem_ia: semIA(perfil.plano) });
   if (req.method !== "POST") return json(405, { codigo: "metodo", mensagem: "use POST" });
 
+  if (semIA(perfil.plano)) return json(403, { codigo: "plano", mensagem: "Editar com IA é do plano Completo." });
   if (!chave) return json(503, { codigo: "ia_em_configuracao", mensagem: "IA em configuração. Em breve o botão Editar com IA estará liberado." });
   if (perfil.creditos < CUSTO) return json(402, { codigo: "sem_creditos", mensagem: `Sem créditos de IA (precisa de ${CUSTO}).`, creditos: perfil.creditos });
 
@@ -255,8 +261,17 @@ Deno.serve(async (req) => {
   try { receita = JSON.parse(texto); } catch { await registrar(false, 0); return json(502, { codigo: "ia_erro", mensagem: "A receita veio com defeito. Nenhum crédito foi gasto." }); }
 
   // ---------- só agora debita ----------
-  const { data: saldo, error: ge } = await sb.rpc("gastar_creditos", { qtd: CUSTO });
-  if (ge) return json(402, { codigo: "sem_creditos", mensagem: "Sem créditos de IA." });
-  await registrar(true, CUSTO);
-  return json(200, { receita, creditos: saldo, uso });
+  // pelo custo real (vídeo longo gasta mais); se o saldo não cobre tudo, leva o que resta e zera (a edição já foi feita)
+  const devido = Math.min(100, Math.max(CUSTO, Math.ceil(uso.custo_usd / CREDITO_USD - 1e-9)));
+  let gasto = Math.min(devido, perfil.creditos);
+  let { data: saldo, error: ge } = await sb.rpc("gastar_creditos", { qtd: gasto });
+  if (ge) {   // o saldo mudou no meio (outra edição ao mesmo tempo): tenta com o que sobrou
+    const { data: p2 } = await sb.from("perfis").select("creditos").eq("id", u.user.id).single();
+    gasto = Math.min(devido, p2?.creditos ?? 0);
+    if (gasto < 1) return json(402, { codigo: "sem_creditos", mensagem: "Sem créditos de IA." });
+    ({ data: saldo, error: ge } = await sb.rpc("gastar_creditos", { qtd: gasto }));
+    if (ge) return json(402, { codigo: "sem_creditos", mensagem: "Sem créditos de IA." });
+  }
+  await registrar(true, gasto);
+  return json(200, { receita, creditos: saldo, gastos: gasto, uso });
 });

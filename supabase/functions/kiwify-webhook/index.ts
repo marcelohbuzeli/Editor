@@ -10,10 +10,9 @@ const TOKEN = Deno.env.get("KIWIFY_TOKEN") ?? "";
 const APP_URL = Deno.env.get("APP_URL") ?? "https://marcelohbuzeli.github.io/Editor/";
 // Ex.: {"padrao":{"plano":"mensal","creditos":30},"Meu Editor Anual":{"plano":"anual","creditos":400}}
 // A chave é o nome do plano da assinatura ou do produto na Kiwify; "padrao" vale para o resto.
-const PLANOS: Record<string, { plano: string; creditos: number }> = (() => {
+const PLANOS: Record<string, { plano: string | null; creditos: number; avulso?: boolean }> = (() => {
   try { return JSON.parse(Deno.env.get("KIWIFY_PLANOS") ?? "{}"); } catch { return {}; }
 })();
-const PADRAO = PLANOS.padrao ?? { plano: "editor", creditos: 30 };
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -56,10 +55,25 @@ function classificar(p: Pedido): "liberar" | "bloquear" | "ignorar" {
   if (st === "paid" || st === "approved") return "liberar";
   return "ignorar";
 }
-function planoDo(p: Pedido) {
+// Plano e créditos pelo NOME do plano/produto na Kiwify (o segredo KIWIFY_PLANOS, se tiver o nome exato, manda).
+// 1 crédito = US$ 0,10 de API no máximo (ver editar-ia). Teto de gasto por comprador:
+//   Completo anual 300 créditos (US$ 30/ano) · Completo mensal 25 por mês (US$ 30/ano)
+//   Pacote com todos os apps 500 créditos (US$ 50/ano) · Essencial 0 (sem IA)
+//   Pacote de créditos avulso: o número no nome ("Meu Editor - 100 créditos" → +100), não muda o plano.
+type Plano = { plano: string | null; creditos: number; avulso?: boolean };
+function planoDo(p: Pedido): Plano {
   const nomes = [p.Subscription?.plan?.name, p.Product?.product_name, p.Product?.product_id].filter(Boolean).map(String);
   for (const n of nomes) if (PLANOS[n]) return PLANOS[n];
-  return PADRAO;
+  const t = nomes.join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/credito/.test(t)) {
+    const n = Number((t.match(/(\d+)\s*credito/) ?? [])[1] ?? 0);
+    return { plano: null, creditos: n > 0 ? n : 100, avulso: true };
+  }
+  if (/essencial/.test(t)) return { plano: "essencial", creditos: 0 };
+  if (/todos|pacote|combo|completao/.test(t)) return { plano: "completo", creditos: 500 };
+  if (/mensal/.test(t)) return { plano: "completo", creditos: 25 };
+  if (/completo|anual/.test(t)) return { plano: "completo", creditos: 300 };
+  return PLANOS.padrao ?? { plano: "completo", creditos: 25 };
 }
 
 async function acharUsuario(email: string) {
@@ -107,6 +121,11 @@ Deno.serve(async (req) => {
 
     if (acao === "bloquear") {
       if (!u) return json(200, { ok: true, acao, aviso: "usuário não existe" });
+      const pb = planoDo(p);
+      if (pb.avulso) {   // reembolso de pacote de créditos: tira os créditos, não bloqueia a conta
+        await admin.from("perfis").update({ creditos: Math.max(0, (u.creditos ?? 0) - pb.creditos), kiwify: resumo }).eq("id", u.id);
+        return json(200, { ok: true, acao: "estornar_creditos", usuario: u.id, creditos_removidos: pb.creditos });
+      }
       await admin.from("perfis").update({ status: "bloqueado", kiwify: resumo }).eq("id", u.id);
       return json(200, { ok: true, acao, usuario: u.id });
     }
@@ -123,7 +142,7 @@ Deno.serve(async (req) => {
       u = { id: c.id, creditos: 0, status: "ativo", kiwify: {} };
     }
     const { error } = await admin.from("perfis")
-      .update({ status: "ativo", plano: pl.plano, creditos: (u.creditos ?? 0) + pl.creditos, kiwify: resumo })
+      .update({ status: "ativo", ...(pl.plano ? { plano: pl.plano } : {}), creditos: (u.creditos ?? 0) + pl.creditos, kiwify: resumo })
       .eq("id", u.id);
     if (error) throw error;
     return json(200, { ok: true, acao, usuario: u.id, plano: pl.plano, creditos_adicionados: pl.creditos, convite });

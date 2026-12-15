@@ -21,12 +21,27 @@ Projeto: `ebtyzwsujufkdgxkbiho` (São Paulo, plano grátis). Separado do Dashpla
 | nome | valor |
 |---|---|
 | `KIWIFY_TOKEN` | token do webhook na Kiwify (hoje há um temporário; troque pelo da Kiwify) |
-| `KIWIFY_PLANOS` | ex.: `{"padrao":{"plano":"editor","creditos":30},"Meu Editor Anual":{"plano":"anual","creditos":400}}` |
+| `KIWIFY_PLANOS` | opcional e de preferência VAZIO: os créditos saem do nome do plano (tabela abaixo). Só use para um nome que fuja da regra |
 | `APP_URL` | `https://marcelohbuzeli.github.io/Editor/` |
 | `ANTHROPIC_API_KEY` | quando comprar a chave: liga o "Editar com IA" |
 | `GROQ_API_KEY` | chave da Groq (gsk_…): liga as legendas automáticas para todos os usuários |
 | `AUDIO_API_KEY` | chave da API do Freesound: liga a biblioteca de efeitos sonoros |
-| `CUSTO_IA` | créditos por edição (padrão 1) |
+| `CUSTO_IA` | mínimo de créditos por edição (padrão 1) |
+| `CREDITO_USD` | quanto de API vale 1 crédito (padrão 0.10 = US$ 0,10) |
+
+## Créditos de IA
+Cada edição gasta pelo custo real da API: 1 crédito = US$ 0,10 (mínimo 1 por edição; vídeo longo gasta mais).
+Assim o gasto máximo por comprador é o número de créditos × US$ 0,10.
+
+| nome do plano/produto na Kiwify contém | plano | créditos | teto de API |
+|---|---|---|---|
+| "Essencial" | essencial (sem IA) | 0 | US$ 0 |
+| "Mensal" (Completo) | completo | 25 por mês | US$ 30/ano |
+| "Completo" ou "Anual" | completo | 300 por ano | US$ 30/ano |
+| "Todos", "Pacote" ou "Combo" | completo | 500 por ano | US$ 50/ano |
+| "créditos" (ex.: "Meu Editor - 100 créditos") | não muda | o número do nome | US$ 0,10 cada |
+
+Reembolso de pacote de créditos tira os créditos (não bloqueia a conta).
 
 ```bash
 supabase secrets set --remote=ebtyzwsujufkdgxkbiho ANTHROPIC_API_KEY=sk-ant-...
