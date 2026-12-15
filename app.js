@@ -7,7 +7,7 @@ import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhas
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=28';
-import { MOTIONS, ICONES, motionById, drawMotion, previewMotion } from './motions.js?v=1';
+import { MOTIONS, ICONES, motionById, drawMotion, previewMotion } from './motions.js?v=2';
 import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=35';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
 
@@ -5074,8 +5074,8 @@ async function openMotionGallery() {
 function openMotionSheet(id) {
   const L = S.layers.find((x) => x.id === id); if (!L || L.kind !== 'motion') return;
   const m = L.m, def = motionById(m.tipo) || MOTIONS[0];
-  const usaItens = ['lista', 'comparacao'].includes(m.tipo), usaValor = ['numero', 'passos', 'barra', 'grafico', 'tempo'].includes(m.tipo);
-  const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias' }[m.tipo] || '';
+  const exM = motionById(m.tipo)?.ex || {}, usaItens = Array.isArray(exM.itens), usaValor = 'valor' in exM;
+  const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias' }[m.tipo] || (exM.valor ? 'Ex.: ' + exM.valor : '');
   openSheet('motion', 'Motion · ' + def.nome, `
     <div class="sec">Texto</div><input class="tx-in" id="mo-tit" value="${esc(m.titulo || '')}" placeholder="Frase do motion (use *asteriscos* para destacar)">
     ${usaValor ? `<div class="sec">Valor</div><input class="tx-in" id="mo-val" value="${esc(m.valor || '')}" placeholder="${dicaValor}">` : ''}

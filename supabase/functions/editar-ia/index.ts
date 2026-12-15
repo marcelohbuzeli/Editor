@@ -57,9 +57,9 @@ const RECEITA = obj({
     animacao_entrada: str, animacao_saida: str,
   })),
   motions: arr(obj({                                                 // grafismos animados (motions), no momento da fala
-    tipo: { type: "string", enum: ["numero", "lista", "passos", "comparacao", "barra", "grafico", "alerta", "cta", "pergunta", "tempo", "icone", "grifo"] },
+    tipo: { type: "string", enum: ["numero", "lista", "passos", "comparacao", "barra", "grafico", "alerta", "cta", "pergunta", "tempo", "icone", "grifo", "numero_card", "contador_anel", "de_para", "pizza", "estrelas", "ranking", "nivel", "preco", "lista_numerada", "lista_erros", "cartoes", "pros_contras", "linha_tempo", "funil", "setas", "versus", "caixa", "sublinhado", "circulado", "riscado", "citacao", "digitando", "palavra_gigante", "selo", "contagem", "seta_texto", "empilhado", "faixa", "seguir", "curtir", "comentar", "salvar", "compartilhar", "link_bio", "notificacao", "mensagem", "erro", "certo", "dica", "segredo", "mito_verdade", "busca", "carregando", "local", "calendario", "presente", "alvo"] },
     palavra: int, palavra_fim: int, titulo: str, valor: str, itens: arr(str),
-    icone: { type: "string", enum: ["dinheiro", "coracao", "raio", "estrela", "check", "x", "foguete", "relogio", "olho", "cadeado"] },
+    icone: { type: "string", enum: ["dinheiro", "coracao", "raio", "estrela", "check", "x", "foguete", "relogio", "olho", "cadeado", "lampada", "lupa", "pin", "calendario", "aviao", "marcador", "balao", "presente", "alvo", "seta"] },
     posicao: { type: "string", enum: ["alto", "meio", "baixo"] },
   })),
 });
@@ -154,6 +154,25 @@ Como montar a receita:
    - tempo: prazo ("em 30 dias"). valor = "30 dias"; titulo = o que acontece nesse prazo.
    - icone: ideia que um ícone resume (dinheiro, amor, rapidez, segurança…). icone + titulo curto (use *asteriscos* no destaque).
    - grifo: a frase-chave do vídeo, com a palavra principal entre *asteriscos*.
+   Outros motions (escolha o que MELHOR desenha a fala; varie, não repita o mesmo tipo seguido):
+   - números: numero_card (número em cartão; valor + titulo), contador_anel (porcentagem em anel; valor "98%"),
+     de_para (antes → depois em números; itens [antes, depois]), pizza (parte de um todo; valor "80%"),
+     estrelas (avaliação; valor "4,9"), ranking (top 3; itens [1º, 2º, 3º]), nivel (medidor; valor "90%"),
+     preco (oferta; itens ["R$ 497", "R$ 297"], titulo "só hoje").
+   - estrutura: lista_numerada (passo a passo em 3 itens), lista_erros (erros comuns; itens), cartoes (etapas/sigla; itens),
+     pros_contras (itens: vantagens… e a última é a desvantagem), linha_tempo (anos/fases; itens), funil (itens do topo ao fundo),
+     setas (causa → efeito; 2 ou 3 itens), versus (A contra B; itens [A, B]).
+   - ênfase no texto: caixa (frase de impacto), sublinhado e circulado (palavra-chave; use *asteriscos* no sublinhado),
+     riscado (troca de ideia "não é X, é Y"; itens [X, Y]), citacao (frase de alguém; titulo + valor = autor),
+     digitando (frase de suspense), palavra_gigante (UMA palavra forte, titulo), selo (NOVO, GRÁTIS, 50% OFF),
+     contagem (antes de revelar algo; titulo = a revelação), seta_texto (aponta para algo na tela), empilhado (frase de 3 a 5
+     palavras em sequência), faixa (urgência: ÚLTIMAS VAGAS).
+   - redes e CTA (de preferência no fim): seguir (titulo "@perfil" quando ele pede para seguir), curtir (valor opcional),
+     comentar (titulo = a palavra que ele pede para comentar), salvar, compartilhar, link_bio, notificacao (venda/resultado
+     chegando; titulo + valor), mensagem (depoimento ou mensagem de cliente; titulo = a mensagem, valor = quem mandou).
+   - ideias: erro (o jeito errado), certo (o jeito certo), dica (dica prática), segredo (revelação), mito_verdade (valor
+     "MITO" ou "VERDADE"; titulo = a crença), busca (o que as pessoas pesquisam), carregando (expectativa), local (endereço,
+     cidade), calendario (data; valor "15/01"), presente (bônus, brinde), alvo (objetivo, público-alvo).
    Quantidade: 1 motion a cada 8 a 12 s do vídeo final (vídeo de 30 s: 2 a 3), só onde houver o gatilho acima; melhor
    nenhum do que um forçado. palavra = início da frase que cita o dado, palavra_fim = fim dessa frase (o motion fica na tela
    enquanto ela é falada). NUNCA no mesmo trecho de um lettering (textos): quando um trecho pede motion, prefira o motion e
