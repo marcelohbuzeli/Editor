@@ -384,7 +384,8 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
     if (!snd) return;
     const tlStart = cutT - (snd.peak - snd.in), len = snd.out - snd.in;
     const off = Math.max(0, fromT - tlStart); if (off >= len) return;
-    add(snd.buf, gain, tlStart + off, snd.in + off, len - off);
+    const fim = tlStart + len, f = Math.min(0.05, len / 3);
+    add(snd.buf, gain, tlStart + off, snd.in + off, len - off, [[tlStart, gain], [fim - f, gain], [fim, 0]], 1, !!snd.loop);
   };
   for (const ct of cuts(L)) sfx(soundFor(ct.clip), dbToGain(trDbOf(ct.clip)), ct.t);
   // som das camadas de vídeo (se o volume for maior que 0)
@@ -1377,6 +1378,7 @@ function openCutSheet(clipId, editar = false) {
     const showEdit = () => {
       if (c.transition === 'none') { edit.innerHTML = ''; return; }
       const def = trById(c.transition), r = layout()[i], d = trDurOf(r), cur = c.trSnd ?? '', defSnd = soundKeyDefault(c);
+      const durNat = () => { const s = soundBase(c); return s ? Math.min(10, s.out - s.in) : 1; };
       const nomeSnd = (k) => k === '@click' ? 'Clique' : k === '@burn' ? 'Queima' : sfxNome(k);
       edit.innerHTML = `<div class="tr-box">
         <div class="tr-box-h"><b>${esc(def?.name || '')}</b><button class="chip" id="tr-fechar">Fechar ajustes</button></div>
@@ -1387,13 +1389,17 @@ function openCutSheet(clipId, editar = false) {
           ${cur.startsWith('fs:') ? `<option value="${esc(cur)}" selected>${esc(sfxNome(cur))}</option>` : ''}
           <optgroup label="Do editor">${(sfxIndex || []).map((x) => `<option value="${esc(x.file)}" ${cur === x.file ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>
         </select></div>
+        ${soundKey(c) ? rangeRow('trsd', 'Duração do som', 0.1, 10, 0.05, +(c.trSndDur ?? durNat()).toFixed(2), sec, +durNat().toFixed(2)) : ''}
         ${rangeRow('trdb', 'Volume do som', -30, 6, 1, trDbOf(c), (v) => `${v} dB`, -8)}
         <div class="chips"><button class="chip" id="tr-ouvir">${inlineIc('play', 12)} Ouvir o som</button><button class="chip" id="tr-ver">${inlineIc('play', 12)} Ver o corte</button><button class="chip" id="tr-todos">Usar em todos os cortes</button></div>
       </div>`;
       bindRanges(edit, {
         trd: { set: (v) => (c.trDur = v), fmt: sec, after: () => { renderTimeline(); verCorte(); } },
         trdb: { set: (v) => (c.trDb = v), fmt: (v) => `${v} dB` },
+        ...(soundKey(c) ? { trsd: { set: (v) => (c.trSndDur = v), fmt: sec, after: ouvir } } : {}),
       });
+      // o som ainda não tinha carregado: redesenha com a duração certa
+      const k0 = soundKey(c); if (k0 && !k0.startsWith('@') && !sfxCache.has(k0)) sfxBuffer(k0).then(() => { if ($('#tr-snd', edit)) showEdit(); }).catch(() => {});
       // sons mais usados do Freesound para transição (carregam em segundo plano)
       (async () => {
         const sel = $('#tr-snd', edit);
@@ -1407,22 +1413,22 @@ function openCutSheet(clipId, editar = false) {
         }
       })();
       $('#tr-snd', edit).onchange = async (e) => {
-        commit(); c.trSnd = e.target.value === '' ? null : e.target.value;
+        commit(); c.trSnd = e.target.value === '' ? null : e.target.value; delete c.trSndDur;
         const k = soundKey(c); if (k && !k.startsWith('@')) { try { await sfxBuffer(k); } catch { toast('Não consegui carregar este som'); } }
-        ouvir();
+        showEdit(); ouvir();
       };
       $('#tr-ouvir', edit).onclick = ouvir;
       $('#tr-ver', edit).onclick = verCorte;
       $('#tr-fechar', edit).onclick = () => (edit.innerHTML = '');
       $('#tr-todos', edit).onclick = () => {
-        commit(); S.clips.forEach((x, k) => { if (!k) return; x.transition = c.transition; x.trDur = c.trDur; x.trSnd = c.trSnd; x.trDb = c.trDb; });
+        commit(); S.clips.forEach((x, k) => { if (!k) return; x.transition = c.transition; x.trDur = c.trDur; x.trSnd = c.trSnd; x.trDb = c.trDb; x.trSndDur = c.trSndDur; });
         renderTimeline(); draw(); toast('Transição aplicada em todos os cortes');
       };
     };
     const ouvir = async () => {
       const k = soundKey(c); if (!k) return toast('Esta transição está sem som');
       if (!k.startsWith('@')) { try { await sfxBuffer(k); } catch {} }
-      const snd = soundFor(c); if (!snd) return toast('Som ainda carregando…'); playRange(snd.buf, snd.in, snd.out, trDbOf(c));
+      const snd = soundFor(c); if (!snd) return toast('Som ainda carregando…'); playRange(snd.buf, snd.in, snd.out, trDbOf(c), snd.loop);
     };
     const verCorte = () => {
       const r = layout()[i]; if (!r) return; const d = c.transition === 'none' ? 0 : trDurOf(r);
@@ -1432,7 +1438,7 @@ function openCutSheet(clipId, editar = false) {
     b.querySelectorAll('[data-tr]').forEach((el) => el.onclick = () => {
       const id = el.dataset.tr;
       if (id === c.transition && id !== 'none') { showEdit(); edit.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
-      commit(); c.transition = id; delete c.trDur; delete c.trSnd; delete c.trDb;
+      commit(); c.transition = id; delete c.trDur; delete c.trSnd; delete c.trDb; delete c.trSndDur;
       b.querySelectorAll('.trg-card').forEach((x) => x.classList.toggle('on', x.contains(el)));
       edit.innerHTML = ''; renderTimeline(); ensureTransFrames();
       const k = soundKey(c); if (k && !k.startsWith('@')) sfxBuffer(k).catch(() => {});
@@ -2115,7 +2121,15 @@ function soundKey(c) {
   return trById(c.transition)?.snd || null;
 }
 const trDbOf = (c) => c.trDb ?? (c.transition === 'flash' ? S.fx.clickDb : -8);
+// duração escolhida para o som (trSndDur, em s): mais curta recorta em volta do pico; mais longa repete
 function soundFor(c) {
+  const s = soundBase(c); if (!s || !c.trSndDur) return s;
+  const len = c.trSndDur;
+  if (len >= s.out - s.in) return { ...s, out: s.in + len, loop: len > s.buf.duration - s.in + 0.001 };
+  const ini = clamp(s.peak - Math.min(s.peak - s.in, len / 2), s.in, s.out - len);
+  return { ...s, in: ini, out: ini + len };
+}
+function soundBase(c) {
   const k = soundKey(c); if (!k) return null;
   if (k === '@click') return clickBuf ? { buf: clickBuf, in: 0, out: clickBuf.duration, peak: 0 } : null;
   if (k === '@burn') return burnBuf ? { buf: burnBuf, in: 0, out: burnBuf.duration, peak: BURN_PEAK } : null;
@@ -2124,10 +2138,10 @@ function soundFor(c) {
   if (buf) { const [a, b] = sfxTrim(k, buf.duration); return { buf, in: a, out: b, peak: peakOf(k, buf, a, b) }; }
   sfxBuffer(k).catch(() => {}); return null;
 }
-function playRange(buf, a, b, db = 0) {
+function playRange(buf, a, b, db = 0, loop = false) {
   stopSfxPrev(); const c = ac(); c.resume();
   const s = c.createBufferSource(); s.buffer = buf; const g = c.createGain(); g.gain.value = dbToGain(db);
-  s.connect(g).connect(c.destination); s.start(0, a, Math.max(0.05, b - a)); sfxPrev = s; return { src: s, t0: c.currentTime };
+  s.connect(g).connect(c.destination); s.loop = loop; s.start(0, a, Math.max(0.05, b - a)); sfxPrev = s; return { src: s, t0: c.currentTime };
 }
 async function loadSfxIndex() {
   if (!sfxIndex) { try { sfxIndex = await (await fetch('sfx/lib/index.json')).json(); } catch { sfxIndex = []; } }
