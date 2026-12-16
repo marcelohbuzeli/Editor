@@ -23,6 +23,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---------- Ícones ----------
 const ICONS = {
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4z"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
@@ -969,6 +970,7 @@ function renderToolbar() {
       lk === 'adjust' ? ['contrast', 'Ajustes', () => openColor('layer', sel.id)] : lk === 'motion' ? ['edit', 'Editar motion', () => openMotionSheet(sel.id)] : lk === 'text' ? ['edit', 'Editar texto', () => openTextSheet(sel.id)] : ['sliders', 'Ajustar', () => openLayerSheet(sel.id)],
       ...(lk === 'video' ? [['gauge', 'Velocidade', () => openLayerSheet(sel.id)]] : []),
       ...(lk === 'video' || lk === 'image' ? [['film', 'Para trilha principal', () => layerToMain(sel.id)]] : []),
+      ['copy', 'Duplicar', () => duplicateLayer(sel.id)],
       ['scissors', 'Dividir', () => splitLayer(sel.id)], ['trimL', 'Cortar início', () => trimLayer(sel.id, 'start')], ['trimR', 'Cortar fim', () => trimLayer(sel.id, 'end')],
       ['target', 'Início aqui', () => { const L = S.layers.find((x) => x.id === sel.id); commit(); L.start = S.t; refresh(); }],
       ['trash', 'Apagar', () => { commit(); S.layers = S.layers.filter((x) => x.id !== sel.id); S.sel = null; refresh(); }, 'danger'],
@@ -1076,6 +1078,17 @@ function loopAudio(id) {
   if (a.isMusic) S.audios = S.audios.filter((x) => x === a || !x.isMusic || x.start < a.start);
   a.out = a.in + (total() - a.start);
   refresh(); toast('Áudio esticado até o fim do vídeo', 2000);
+}
+// cópia da camada (texto, imagem, vídeo, motion ou ajuste): logo depois da original; sem espaço, por cima dela
+function duplicateLayer(id) {
+  const L = S.layers.find((x) => x.id === id); if (!L) return;
+  commit();
+  const n = { ...structuredClone(L), id: uid() };
+  const depois = L.start + lspan(L);
+  if (depois + lspan(L) <= total() + 0.05) n.start = depois;
+  S.layers.splice(S.layers.indexOf(L) + 1, 0, n);
+  S.sel = { type: 'layer', id: n.id }; if (sheetKind) closeSheet(); refresh();
+  toast('Camada duplicada', 1500);
 }
 function audioToPlayhead(id) { const a = S.audios.find((x) => x.id === id); commit(); a.start = S.t; refresh(); }
 function trimAudio(id, side) {
