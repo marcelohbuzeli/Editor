@@ -767,11 +767,11 @@ function renderTimeline() {
   const ll = layerLanes(); tl.style.height = (ll.count * 40) + 'px'; tl.style.marginTop = ll.count ? '4px' : '0';
   for (const L of S.layers) {
     const el = document.createElement('div');
-    el.className = 'lay' + (L.kind === 'adjust' ? ' adj' : L.kind === 'text' || L.kind === 'motion' ? ' txt' : '') + (S.sel?.type === 'layer' && S.sel.id === L.id ? ' sel' : '');
+    el.className = 'lay' + (L.kind === 'adjust' ? ' adj' : L.kind === 'text' || L.kind === 'motion' ? ' txt' : '') + (isPicked('layer', L.id) ? ' sel' : '');
     el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, lspan(L) * pps - 2) + 'px'; el.style.top = (ll.map.get(L.id) * 40) + 'px';
     const th = L.kind === 'image' ? images.get(L.srcId)?.url : media.get(L.srcId)?.thumb; if (th) el.style.backgroundImage = `url(${th})`;
     el.innerHTML = (L.kind === 'adjust' ? '<span class="nm">Ajuste</span>' : L.kind === 'motion' ? `<span class="nm">Motion · ${esc(motionById(L.m?.tipo)?.nome || '')}</span><span class="tx">${esc(stripMarks(L.m?.titulo || (L.m?.itens || []).join(' · ') || L.m?.valor || ''))}</span>` : L.kind === 'text' ? `<span class="nm">${L.layout ? 'Modelo' : 'Texto'}</span><span class="tx">${esc(stripMarks(L.text))}</span>` : `<span class="nm">${L.kind === 'image' ? 'Imagem' : 'Vídeo' + (lspd(L) !== 1 ? ' · ' + fmtSpd(lspd(L)) : '')}</span>`) + kfMarks(L, L.in, L.out, pps);
-    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } select('layer', L.id); };
+    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } pick(e, 'layer', L.id); };
     if (S.sel?.type === 'layer' && S.sel.id === L.id) addHandles(el);
     bindDrag(el, 'layer', L.id, spanOps(el, L, h, { free: L.kind !== 'video', maxOut: L.kind === 'video' ? (media.get(L.srcId)?.duration ?? Infinity) : Infinity }));
     tl.appendChild(el);
@@ -782,13 +782,13 @@ function renderTimeline() {
   for (const r of L) {
     const el = document.createElement('div');
     const isSel = S.sel?.type === 'clip' && S.sel.id === r.clip.id;
-    el.className = 'clip' + (isSel ? ' sel' : '');
+    el.className = 'clip' + (isSel || isPicked('clip', r.clip.id) ? ' sel' : '');
     el.style.left = (h + r.start * pps) + 'px'; el.style.width = Math.max(3, (r.end - r.start) * pps - 2) + 'px';
     const m = media.get(r.clip.mediaId); if (m?.thumb) el.style.backgroundImage = `url(${m.thumb})`;
     el.innerHTML = `<span class="dur">${(r.end - r.start).toFixed(1)}s${spd(r.clip) !== 1 ? ` · ${fmtSpd(spd(r.clip))}` : ''}</span>` +
       (r.clip.vfi ? `<i class="vf in" style="width:${r.clip.vfi * pps}px"></i>` : '') + (r.clip.vfo ? `<i class="vf out" style="width:${r.clip.vfo * pps}px"></i>` : '') +
       kfMarks(r.clip, r.clip.in, r.clip.out, pps / spd(r.clip), KF_VIS);
-    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) return; select('clip', r.clip.id); };
+    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) return; pick(e, 'clip', r.clip.id); };
     if (isSel) addHandles(el);
     bindDrag(el, 'clip', r.clip.id, clipOps(el, r, h));
     tv.appendChild(el);
@@ -814,7 +814,7 @@ function renderTimeline() {
     const m = media.get(c.mediaId), has = !!(m && buffers.get(m.bufferId));
     const el = document.createElement('div');
     el.className = 'aud linked' + (has ? '' : ' none') +
-      (S.sel?.type === 'clipaudio' && S.sel.id === c.id ? ' sel' : '') + (S.sel?.type === 'clip' && S.sel.id === c.id ? ' soft' : '');
+      (isPicked('clipaudio', c.id) ? ' sel' : '') + (S.sel?.type === 'clip' && S.sel.id === c.id ? ' soft' : '');
     const w = Math.max(3, (r.end - r.start) * pps - 2);
     el.style.left = (h + r.start * pps) + 'px'; el.style.width = w + 'px';
     if (has) {
@@ -823,7 +823,7 @@ function renderTimeline() {
     }
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = has ? 'Áudio original' : 'sem áudio'; el.appendChild(nm);
     if (has) el.insertAdjacentHTML('beforeend', kfMarks(c, c.in, c.out, pps / spd(c), ['vol']));
-    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) return; has ? select('clipaudio', c.id) : toast('Não consegui ler o áudio deste vídeo', 2500); };
+    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) return; has ? pick(e, 'clipaudio', c.id) : toast('Não consegui ler o áudio deste vídeo', 2500); };
     if (S.sel?.type === 'clipaudio' && S.sel.id === c.id) addHandles(el);
     if (has) bindDrag(el, 'clipaudio', c.id, clipOps(el, r, h));
     to.appendChild(el);
@@ -833,11 +833,11 @@ function renderTimeline() {
   const tc = $('#track-caps'); tc.innerHTML = '';
   for (const sp of capSpans(L)) {
     const el = document.createElement('div');
-    el.className = 'capb' + (S.sel?.type === 'caption' && S.sel.id === sp.cap.id ? ' sel' : '');
+    el.className = 'capb' + (isPicked('caption', sp.cap.id) ? ' sel' : '');
     el.style.left = (h + sp.start * pps) + 'px'; el.style.width = Math.max(3, (sp.end - sp.start) * pps - 1) + 'px';
     el.textContent = stripMarks(sp.cap.text);
     if (anyKf(sp.cap)) el.insertAdjacentHTML('beforeend', kfMarks(sp.cap, sp.a, sp.a + (sp.end - sp.start) * sp.k, pps / sp.k));
-    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) return; seekTo(sp.start + 0.01); select('caption', sp.cap.id); };
+    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) return; if (!e.shiftKey) seekTo(sp.start + 0.01); pick(e, 'caption', sp.cap.id); };
     if (S.sel?.type === 'caption' && S.sel.id === sp.cap.id) addHandles(el);
     bindDrag(el, 'caption', sp.cap.id, capOps(el, sp, h));
     tc.appendChild(el);
@@ -848,7 +848,7 @@ function renderTimeline() {
   const lanes = audioLanes(); ta.style.height = (lanes.count * 34) + 'px';
   for (const a of S.audios) {
     const el = document.createElement('div');
-    el.className = 'aud' + (S.sel?.type === 'audio' && S.sel.id === a.id ? ' sel' : '');
+    el.className = 'aud' + (isPicked('audio', a.id) ? ' sel' : '');
     const w = Math.max(3, (a.out - a.in) * pps - 2);
     el.style.left = (h + a.start * pps) + 'px'; el.style.width = w + 'px'; el.style.top = (lanes.map.get(a.id) * 34) + 'px';
     const cv = waveCv(['a', a.id, a.bufferId, !!buffers.get(a.bufferId), a.in, a.out, a.volume ?? 1, a.fadeIn, a.fadeOut, Math.round(w), JSON.stringify(a.kf?.vol || null)],
@@ -856,7 +856,7 @@ function renderTimeline() {
     el.appendChild(cv);
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = a.name || 'Áudio'; el.appendChild(nm);
     el.insertAdjacentHTML('beforeend', kfMarks(a, a.in, a.out, pps));
-    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } select('audio', a.id); };
+    el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } pick(e, 'audio', a.id); };
     if (S.sel?.type === 'audio' && S.sel.id === a.id) addHandles(el);
     bindDrag(el, 'audio', a.id, spanOps(el, a, h, { free: false, maxOut: buffers.get(a.bufferId)?.buffer.duration ?? Infinity }));
     ta.appendChild(el);
@@ -910,10 +910,36 @@ function zoom(f) { S.pps = clamp(S.pps * f, 8, 400); renderTimeline(); }
 
 // ---------- Interface: barra de ferramentas ----------
 function select(type, id) { S.sel = type ? { type, id } : null; renderTimeline(); renderToolbar(); }
+// seleção múltipla (Shift+clique): S.sel = { type: 'multi', items: [{ type, id }] } a partir de 2 itens
+const selItems = () => (!S.sel ? [] : S.sel.type === 'multi' ? S.sel.items : [S.sel]);
+const isPicked = (type, id) => selItems().some((x) => x.type === type && x.id === id);
+const selList = (type) => (type === 'clip' || type === 'clipaudio' ? S.clips : type === 'audio' ? S.audios : type === 'layer' ? S.layers : S.captions);
+function selFrom(items) { return items.length > 1 ? { type: 'multi', items } : items[0] ? { type: items[0].type, id: items[0].id } : null; }
+function pick(e, type, id) {
+  if (!e.shiftKey) return select(type, id);
+  S.sel = selFrom(isPicked(type, id) ? selItems().filter((x) => x.type !== type || x.id !== id) : [...selItems(), { type, id }]);
+  if (sheetKind) closeSheet();
+  renderTimeline(); renderToolbar();
+}
+function deleteMany() {
+  const ids = (t) => new Set(selItems().filter((x) => x.type === t).map((x) => x.id));
+  const clips = ids('clip'), mute = ids('clipaudio'), audios = ids('audio'), layers = ids('layer'), caps = ids('caption');
+  commit();
+  S.clips.forEach((c) => { if (mute.has(c.id)) c.aOn = false; });
+  S.clips = S.clips.filter((c) => !clips.has(c.id)); S.zooms = S.zooms.filter((z) => !clips.has(z.clipId));
+  S.audios = S.audios.filter((a) => !audios.has(a.id));
+  S.layers = S.layers.filter((x) => !layers.has(x.id));
+  S.captions = S.captions.filter((c) => !caps.has(c.id));
+  S.sel = null; if (sheetKind) closeSheet(); S.t = clamp(S.t, 0, total()); refresh();
+}
 function renderToolbar() {
   const tb = $('#toolbar'); let items;
   const sel = S.sel;
-  if (sel?.type === 'clip') {
+  if (sel?.type === 'multi') {
+    items = [
+      ['x', 'Fechar', () => select(null)], ['trash', `Apagar ${sel.items.length}`, deleteMany, 'danger'],
+    ];
+  } else if (sel?.type === 'clip') {
     items = [
       ['scissors', 'Dividir', splitAtPlayhead], ['trash', 'Apagar', () => deleteClip(sel.id), 'danger'],
       ['fade', 'Fade', () => openClipFade(sel.id)], ['zoomIn', 'Zoom', () => openZoomSheet(sel.id)], ['gauge', 'Velocidade', () => openSpeedSheet(sel.id)],
@@ -2538,6 +2564,7 @@ function bindDrag(el, selType, selId, ops) {
   el.addEventListener('touchcancel', () => { holdOff(); finish(); });
   el.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    if (e.shiftKey) { e.preventDefault(); return; } // Shift = somar à seleção, sem arrastar
     if (holdMode(e.target)) {
       // no computador também: segurar o clique antes de arrastar para mudar a ordem
       if (E.playing || E.exporting) return;
@@ -4414,7 +4441,8 @@ function refresh() {
   $('#empty').classList.toggle('hide', S.clips.length > 0);
   document.body.classList.toggle('sem-projeto', !S.clips.length);
   if (S.clips.length) sessionStorage.setItem('editando', '1'); else renderHome();
-  if (S.sel && !(S.sel.type === 'clip' || S.sel.type === 'clipaudio' ? S.clips : S.sel.type === 'audio' ? S.audios : S.sel.type === 'layer' ? S.layers : S.captions).some((x) => x.id === S.sel.id)) S.sel = null;
+  if (S.sel?.type === 'multi') S.sel = selFrom(S.sel.items.filter((i) => selList(i.type).some((x) => x.id === i.id)));
+  else if (S.sel && !selList(S.sel.type).some((x) => x.id === S.sel.id)) S.sel = null;
   sizePreview(); renderTimeline(); renderToolbar(); updTime(); updPlay(); draw(); saveSoon();
   if (S.clips.length > 1) ensureTransFrames();
 }
@@ -4533,7 +4561,8 @@ $('#btn-redo').onclick = redo;
 // Delete/Backspace apaga o item selecionado; Espaço dá play/pause (fora de campos de texto e da tela cheia)
 function deleteSelected() {
   const sel = S.sel; if (!sel) return;
-  if (sel.type === 'clip') deleteClip(sel.id);
+  if (sel.type === 'multi') deleteMany();
+  else if (sel.type === 'clip') deleteClip(sel.id);
   else if (sel.type === 'clipaudio') deleteClipAudio(sel.id);
   else if (sel.type === 'audio') deleteAudio(sel.id);
   else if (sel.type === 'caption') deleteCaption(sel.id);
