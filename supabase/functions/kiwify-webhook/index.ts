@@ -60,7 +60,7 @@ function classificar(p: Pedido): "liberar" | "bloquear" | "ignorar" {
 //   Meu Editor (anual)                25 por mês = 300/ano → teto US$ 30/ano
 //   Pacote com todos os apps (anual)  40 por mês = 480/ano → teto US$ 48/ano
 //   Pacote de créditos avulso: o número no nome ("Meu Editor - 100 créditos" → +100), não vence e não muda o plano.
-type Plano = { plano: string | null; mensal: number; meses: number; creditos?: number; avulso?: boolean };
+type Plano = { plano: string | null; mensal: number; meses: number; creditos?: number; avulso?: boolean; fora?: boolean };
 function planoDo(p: Pedido): Plano {
   const nomes = [p.Subscription?.plan?.name, p.Product?.product_name, p.Product?.product_id].filter(Boolean).map(String);
   for (const n of nomes) if (PLANOS[n] && typeof PLANOS[n].mensal === "number") return { meses: 12, ...PLANOS[n] };   // formato antigo (sem mensal) é ignorado
@@ -69,6 +69,8 @@ function planoDo(p: Pedido): Plano {
     const n = Number((t.match(/(\d+)\s*credito/) ?? [])[1] ?? 0);
     return { plano: null, mensal: 0, meses: 0, creditos: n > 0 ? n : 100, avulso: true };
   }
+  // Social Media, Farol, Radar e Revelar avulsos não dão acesso ao Meu Editor: só o Editor e o pacote do time.
+  if (!/meu editor|todos|pacote|combo|completao|time de marketing/.test(t)) return { plano: null, mensal: 0, meses: 0, fora: true };
   const meses = /mensal/.test(t) ? 1 : 12;
   if (/essencial/.test(t)) return { plano: "essencial", mensal: 0, meses };
   if (/todos|pacote|combo|completao/.test(t)) return { plano: "todos", mensal: 40, meses };
@@ -115,6 +117,7 @@ Deno.serve(async (req) => {
 
   try {
     if (acao === "ignorar") return json(200, { ok: true, acao });
+    if (planoDo(p).fora) return json(200, { ok: true, acao: "ignorar", motivo: "produto sem acesso ao Meu Editor", produto: p.Product?.product_name ?? null });
     const resumo = { order_id: p.order_id ?? null, evento, status: p.order_status ?? null, produto: p.Product?.product_name ?? null, em: new Date().toISOString() };
     let u = await acharUsuario(email);
 
