@@ -7,7 +7,7 @@ import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhas
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=28';
-import { MOTIONS, ICONES, motionById, drawMotion, previewMotion } from './motions.js?v=2';
+import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=3';
 import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=35';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
 
@@ -5167,6 +5167,14 @@ function novoMotion(tipo, t, dur, dados = {}, cor = {}) {
   const def = motionById(tipo) || MOTIONS[0];
   return { id: uid(), kind: 'motion', start: +t.toFixed(2), in: 0, out: clamp(dur, 0.8, 8), m: { tipo: def.id, posicao: 'baixo', ...def.ex, ...dados }, cor: { ink: 'auto', acc: null, ...cor } };
 }
+// o bloco do cronômetro dura o tempo total (+ um instante no zero), sem passar do fim do vídeo
+function ajustaRegressiva(L, avisar) {
+  if (L.m.tipo !== 'regressiva') return;
+  const tot = tempoSeg(L.m.valor); if (!tot) return;
+  const cabe = Math.max(1, total() - L.start), dur = Math.min(tot + 0.6, cabe);
+  L.out = L.in + dur;
+  if (avisar && cabe < tot) toast(`O vídeo só tem ${Math.floor(cabe)} s daqui até o fim: o cronômetro não chega a zero`, 3500);
+}
 async function openMotionGallery() {
   if (!S.clips.length) return toast('Adicione um vídeo primeiro', 2500);
   const acc = await corMarcaAtual();
@@ -5177,7 +5185,7 @@ async function openMotionGallery() {
       previewMotion(el.querySelector('canvas'), el.dataset.mo, { acc });
       el.onclick = () => {
         commit(); const L = novoMotion(el.dataset.mo, S.t, 3, {}, { acc });
-        S.layers.push(L); S.sel = { type: 'layer', id: L.id }; refresh(); openMotionSheet(L.id);
+        ajustaRegressiva(L, true); S.layers.push(L); S.sel = { type: 'layer', id: L.id }; refresh(); openMotionSheet(L.id);
       };
     });
   });
@@ -5186,10 +5194,10 @@ function openMotionSheet(id) {
   const L = S.layers.find((x) => x.id === id); if (!L || L.kind !== 'motion') return;
   const m = L.m, def = motionById(m.tipo) || MOTIONS[0];
   const exM = motionById(m.tipo)?.ex || {}, usaItens = Array.isArray(exM.itens), usaValor = 'valor' in exM;
-  const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias' }[m.tipo] || (exM.valor ? 'Ex.: ' + exM.valor : '');
+  const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias', regressiva: 'Ex.: 10, 30, 1:30' }[m.tipo] || (exM.valor ? 'Ex.: ' + exM.valor : '');
   openSheet('motion', 'Motion · ' + def.nome, `
     <div class="sec">Texto</div><input class="tx-in" id="mo-tit" value="${esc(m.titulo || '')}" placeholder="Frase do motion (use *asteriscos* para destacar)">
-    ${usaValor ? `<div class="sec">Valor</div><input class="tx-in" id="mo-val" value="${esc(m.valor || '')}" placeholder="${dicaValor}">` : ''}
+    ${usaValor ? `<div class="sec">${m.tipo === 'regressiva' ? 'Tempo total' : 'Valor'}</div><input class="tx-in" id="mo-val" value="${esc(m.valor || '')}" placeholder="${dicaValor}">` : ''}
     ${usaItens ? `<div class="sec">${m.tipo === 'comparacao' ? 'Errado e certo (uma linha cada)' : 'Itens (um por linha, até 4)'}</div><textarea class="tx-in" id="mo-it" rows="4">${esc((m.itens || []).join('\n'))}</textarea>` : ''}
     ${m.tipo === 'icone' ? `<div class="sec">Ícone</div><div class="chips">${ICONES.map((i) => `<button class="chip ${m.icone === i ? 'on' : ''}" data-ic="${i}">${i}</button>`).join('')}</div>` : ''}
     <div class="sec">Posição</div><div class="chips">${[['alto', 'Em cima'], ['meio', 'Meio'], ['baixo', 'Embaixo']].map(([k, l]) => `<button class="chip ${(m.posicao || 'baixo') === k ? 'on' : ''}" data-pos="${k}">${l}</button>`).join('')}</div>
@@ -5200,7 +5208,7 @@ function openMotionSheet(id) {
     <button class="btn danger" id="mo-del">${inlineIc('trash')} Apagar motion</button>`, (b) => {
     const mud = (fn) => { commit(); fn(); refresh(); };
     $('#mo-tit', b).oninput = (e) => { m.titulo = e.target.value.slice(0, 80); refresh(); };
-    const v = $('#mo-val', b); if (v) v.oninput = (e) => { m.valor = e.target.value.slice(0, 20); refresh(); };
+    const v = $('#mo-val', b); if (v) { v.oninput = (e) => { m.valor = e.target.value.slice(0, 20); ajustaRegressiva(L); refresh(); }; v.onchange = () => ajustaRegressiva(L, true); }
     const it = $('#mo-it', b); if (it) it.oninput = (e) => { m.itens = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 4); refresh(); };
     b.querySelectorAll('[data-ic]').forEach((el) => el.onclick = () => mud(() => { m.icone = el.dataset.ic; b.querySelectorAll('[data-ic]').forEach((x) => x.classList.toggle('on', x === el)); }));
     b.querySelectorAll('[data-pos]').forEach((el) => el.onclick = () => mud(() => { m.posicao = el.dataset.pos; b.querySelectorAll('[data-pos]').forEach((x) => x.classList.toggle('on', x === el)); }));

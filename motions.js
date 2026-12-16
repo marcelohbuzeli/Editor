@@ -7,6 +7,7 @@
 
 export const MOTIONS = [
   { id: 'numero', nome: 'Número', desc: 'Número grande contando', ex: { titulo: 'de faturamento', valor: 'R$ 10 mil' } },
+  { id: 'regressiva', nome: 'Cronômetro regressivo', desc: 'Você define o tempo e ele vai diminuindo', ex: { titulo: '', valor: '10' } },
   { id: 'lista', nome: 'Lista', desc: 'Itens com check, um por vez', ex: { titulo: 'O que você precisa', itens: ['Constância', 'Estratégia', 'Paciência'] } },
   { id: 'passos', nome: 'Passos', desc: 'Passo atual de uma sequência', ex: { titulo: 'Grave o vídeo', valor: '1/3' } },
   { id: 'comparacao', nome: 'Errado × certo', desc: 'Dois lados: o erro e o acerto', ex: { titulo: '', itens: ['Postar sem plano', 'Postar com roteiro'] } },
@@ -73,6 +74,13 @@ export const MOTIONS = [
 ];
 export const ICONES = ['dinheiro', 'coracao', 'raio', 'estrela', 'check', 'x', 'foguete', 'relogio', 'olho', 'cadeado', 'lampada', 'lupa', 'pin', 'calendario', 'aviao', 'marcador', 'balao', 'presente', 'alvo', 'seta'];
 export const motionById = (id) => MOTIONS.find((m) => m.id === id);
+// tempo total do cronômetro: "90", "1:30", "1m30", "2 min" -> segundos
+export function tempoSeg(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  const r = /^(\d+)\s*(?::|min\w*|m|')\s*(\d{1,2})?/.exec(s);
+  const t = r ? +r[1] * 60 + +(r[2] || 0) : parseInt(s, 10);
+  return t > 0 ? Math.min(3600, t) : 0;
+}
 
 // ---------- utilidades ----------
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -189,7 +197,7 @@ export function drawMotion(ctx, W, H, L, lt, opts = {}) {
   if (!ink) ink = brilhoFaixa(ctx, W, H, cy - 260 * k, cy + 260 * k, L.id + ':' + L.start + ':' + (m.posicao || '')) > 0.72 ? '#111111' : '#FFFFFF';
   const acc = (L.cor?.acc || '').toUpperCase() || ink;
   const C = { ink, acc, sombra: true, fundo: ink === '#FFFFFF' ? 'rgba(0,0,0,0.38)' : 'rgba(255,255,255,0.62)', fraco: ink === '#FFFFFF' ? 'rgba(255,255,255,0.55)' : 'rgba(17,17,17,0.5)' };
-  if (opts.parado) lt = Math.min(dur * 0.6, Math.max(lt, 1.6));   // prévia parada: mostra o motion já montado
+  if (opts.parado && tipo !== 'regressiva') lt = Math.min(dur * 0.6, Math.max(lt, 1.6));   // prévia parada: mostra o motion já montado
   // entrada / saída de toda a peça
   const sai = clamp((dur - lt) / 0.32, 0, 1), alpha = Math.min(eOut(lt / 0.3), sai);
   if (alpha <= 0) return;
@@ -398,6 +406,19 @@ function caixaTexto(X, txt, cx, y, px, fundo, cor, peso = 800, padX = 40, padY =
 const fundoForte = (C) => (C.acc === C.ink ? (C.ink === '#FFFFFF' ? '#FFFFFF' : '#111111') : C.acc);
 
 const EXTRA = {
+  regressiva(X) {
+    const { ctx, W, k, cy, lt, C, m, fam, T } = X, tot = tempoSeg(m.valor) || 10, resta = Math.max(0, tot - lt), n = Math.ceil(resta - 0.001);
+    const txt = tot >= 60 ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` : String(n);
+    const r = 170 * k, y = cy - 40 * k, s = pop(X, 0), fim = n <= 5, cor = fim && C.acc === C.ink ? VERM : C.acc;
+    // nos 5 últimos segundos o número pulsa a cada virada
+    const bat = fim && n > 0 ? 1 + 0.12 * (1 - eOut((n - resta) / 0.35)) : 1;
+    ctx.save(); ctx.translate(W / 2, y); ctx.scale(s, s); ctx.lineCap = 'round'; ctx.lineWidth = 24 * k;
+    ctx.strokeStyle = C.fundo; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    sombra(ctx, C, k, 0.6);
+    if (resta > 0) { ctx.strokeStyle = cor; ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (resta / tot)); ctx.stroke(); }
+    ctx.scale(bat, bat); ctx.fillStyle = fim ? cor : C.ink; ctx.font = font(caber(ctx, txt, 150 * k, r * 1.6, 900, fam), 900, fam); ctx.fillText(txt, 0, 6 * k); ctx.restore();
+    rotulo(X, T, y + r + 85 * k, 60);
+  },
   // ----- números e dados -----
   numero_card(X) {
     const { ctx, W, k, cy, lt, C, m, fam, T } = X, N = numeroDe(m.valor || '+100'), p = eOutExpo(prog(lt, 0.15, 1));
