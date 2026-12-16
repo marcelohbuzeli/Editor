@@ -341,7 +341,7 @@ function envelope(param, pts, fromT, now) {
 const wrap = (t, d) => ((t % d) + d) % d;
 const loops = (a) => { const d = buffers.get(a.bufferId)?.buffer.duration; return !!d && (a.in < -0.001 || a.out > d + 0.001); };
 // som de um motion: o escolhido no bloco ('' = sem som) ou o padrão do efeito
-const motionSom = (L) => (L.kind === 'motion' ? L.som ?? motionById(L.m?.tipo)?.som ?? '' : '');
+const motionSom = (L) => (L.kind === 'motion' ? L.som ?? (motionById(L.m?.tipo)?.som ? prefs.tvSom || TV_SOM : '') : '');
 function scheduleAudio(fromT, dest, ctx = ac()) {
   const now = ctx.currentTime + (ctx === actx ? 0.06 : 0), T = total(), L = layout(), nodes = [];
   const master = ctx.createGain(); master.connect(dest);
@@ -1906,14 +1906,21 @@ function kfSegKeys(T) {
 let sfxIndex = null, sfxPrev = null;
 const sfxCache = new Map();
 // Sons: 'arquivo.mp3' = biblioteca que vem com o editor · 'fs:<prévia>' = som do Freesound (via função sons)
+const TV_SOM = 'tv-sem-sinal.mp3';
 async function sfxBytes(file) {
   if (file.startsWith('fs:')) return (await sbReq('/functions/v1/sons?u=' + encodeURIComponent(file.slice(3)))).arrayBuffer();
   return (await fetch('sfx/lib/' + encodeURIComponent(file))).arrayBuffer();
 }
 async function sfxBuffer(file) {
   if (!sfxCache.has(file)) {
-    const ab = await sfxBytes(file);
-    sfxCache.set(file, await new Promise((res, rej) => ac().decodeAudioData(ab, res, rej)));
+    if (file.startsWith('meu:')) {
+      // som próprio: pode ser áudio ou vídeo (usa só o som). Em outro aparelho, sem o arquivo, cai no som do editor
+      const f = await dbGet('sfx:' + file).catch(() => null);
+      sfxCache.set(file, f ? await extractAudio(f) : await sfxBuffer(TV_SOM));
+    } else {
+      const ab = await sfxBytes(file);
+      sfxCache.set(file, await new Promise((res, rej) => ac().decodeAudioData(ab, res, rej)));
+    }
   }
   return sfxCache.get(file);
 }
@@ -2103,6 +2110,7 @@ function soundKey(c) {
   if (c.trSnd != null) return c.trSnd === 'none' ? null : c.trSnd;
   if (c.transition === 'flash') return S.fx.click ? (S.fx.flashSnd || '@click') : null;
   if (c.transition === 'burn') return S.fx.burnSound ? (S.fx.burnSnd || 'flare-2.mp3') : null;
+  if (c.transition === 'tv' && prefs.tvSom) return prefs.tvSom;
   return trById(c.transition)?.snd || null;
 }
 const trDbOf = (c) => c.trDb ?? (c.transition === 'flash' ? S.fx.clickDb : -8);
@@ -2111,6 +2119,7 @@ function soundFor(c) {
   if (k === '@click') return clickBuf ? { buf: clickBuf, in: 0, out: clickBuf.duration, peak: 0 } : null;
   if (k === '@burn') return burnBuf ? { buf: burnBuf, in: 0, out: burnBuf.duration, peak: BURN_PEAK } : null;
   const buf = sfxCache.get(k);
+  if (buf && c.transition === 'tv' && k.startsWith('meu:')) { const p = peakOf(k, buf, 0, buf.duration); return { buf, in: Math.max(0, p - 0.35), out: Math.min(buf.duration, p + 0.4), peak: p }; }
   if (buf) { const [a, b] = sfxTrim(k, buf.duration); return { buf, in: a, out: b, peak: peakOf(k, buf, a, b) }; }
   sfxBuffer(k).catch(() => {}); return null;
 }
@@ -5286,14 +5295,29 @@ function openMotionSheet(id) {
   if (def.tela) return openSheet('motion', 'Motion · ' + def.nome, `
     <p class="note">${esc(def.desc)}. Vale para a tela toda no trecho do bloco: puxe as bordas na linha do tempo para mudar a duração.</p>
     <div class="sec">Som</div>
-    <div class="chips">${[['tv-sem-sinal.mp3', 'TV sem sinal'], ['', 'Sem som']].map(([k, n]) => `<button class="chip ${motionSom(L) === k ? 'on' : ''}" data-msom="${k}">${n}</button>`).join('')}</div>
+    <div class="chips">${[[TV_SOM, 'TV sem sinal'], ...(prefs.tvMeu ? [[prefs.tvMeu, prefs.tvSomNome || 'Meu som']] : []), ['', 'Sem som']].map(([k, n]) => `<button class="chip ${motionSom(L) === k ? 'on' : ''}" data-msom="${esc(k)}">${esc(n)}</button>`).join('')}<button class="chip addfont" id="mo-meusom">${inlineIc('plus')} Usar meu som</button></div>
+    <input type="file" id="mo-somfile" accept="audio/*,video/*" hidden>
+    <p class="note">O seu arquivo (áudio ou vídeo) vira o som padrão da TV sem sinal, no motion e na transição, e fica salvo só neste aparelho.</p>
     ${rangeRow('mvol', 'Volume', 0, 100, 5, Math.round((L.somVol ?? 0.6) * 100), pctf, 60)}
     <button class="btn danger" id="mo-del">${inlineIc('trash')} Apagar motion</button>`, (b) => {
     bindRanges(b, { mvol: { set: (v) => (L.somVol = v / 100), fmt: pctf } });
     b.querySelectorAll('[data-msom]').forEach((el) => el.onclick = () => {
-      commit(); L.som = el.dataset.msom; b.querySelectorAll('[data-msom]').forEach((x) => x.classList.toggle('on', x === el)); refresh();
+      commit(); L.som = el.dataset.msom;
+      if (L.som) { prefs.tvSom = L.som === TV_SOM ? null : L.som; savePrefs(); } // a escolha passa a ser o padrão
+      b.querySelectorAll('[data-msom]').forEach((x) => x.classList.toggle('on', x === el)); refresh();
       stopSfxPrev(); if (L.som) sfxBuffer(L.som).then((buf) => playRange(buf, 0, buf.duration, -4)).catch(() => {});
     });
+    const fi = $('#mo-somfile', b);
+    $('#mo-meusom', b).onclick = () => fi.click();
+    fi.onchange = async () => {
+      const f = fi.files[0]; if (!f) return;
+      const k = 'meu:' + uid();
+      try {
+        const buf = await extractAudio(f); await dbPut('sfx:' + k, f); sfxCache.set(k, buf);
+        commit(); L.som = k; prefs.tvSom = prefs.tvMeu = k; prefs.tvSomNome = f.name.replace(/\.[^.]+$/, '').slice(0, 24); savePrefs();
+        refresh(); openMotionSheet(id); playRange(buf, 0, Math.min(buf.duration, 4), -4);
+      } catch { toast('Não consegui ler o som deste arquivo', 3000); }
+    };
     $('#mo-del', b).onclick = () => { commit(); S.layers = S.layers.filter((x) => x !== L); S.sel = null; closeSheet(); refresh(); };
   });
   openSheet('motion', 'Motion · ' + def.nome, `
