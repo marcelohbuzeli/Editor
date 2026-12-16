@@ -5,9 +5,13 @@
 //   acc = cor de destaque (a cor da marca do cliente); sem cor de marca, o destaque segue o ink (preto e branco).
 // Dados: L.m = { tipo, titulo, itens: [..], valor, icone, posicao: 'alto' | 'baixo' }.
 
+import { tvAntiga, tvSemSinal } from './transicoes.js?v=36';
+
 export const MOTIONS = [
   { id: 'numero', nome: 'Número', desc: 'Número grande contando', ex: { titulo: 'de faturamento', valor: 'R$ 10 mil' } },
   { id: 'regressiva', nome: 'Cronômetro regressivo', desc: 'Você define o tempo e ele vai diminuindo', ex: { titulo: '', valor: '10' } },
+  { id: 'tv_antiga', nome: 'TV antiga', desc: 'Chuvisco, linhas e imagem falhando', tela: true, ex: { titulo: '' } },
+  { id: 'tv_semsinal', nome: 'TV sem sinal', desc: 'Barras coloridas com falha', tela: true, ex: { titulo: '' } },
   { id: 'lista', nome: 'Lista', desc: 'Itens com check, um por vez', ex: { titulo: 'O que você precisa', itens: ['Constância', 'Estratégia', 'Paciência'] } },
   { id: 'passos', nome: 'Passos', desc: 'Passo atual de uma sequência', ex: { titulo: 'Grave o vídeo', valor: '1/3' } },
   { id: 'comparacao', nome: 'Errado × certo', desc: 'Dois lados: o erro e o acerto', ex: { titulo: '', itens: ['Postar sem plano', 'Postar com roteiro'] } },
@@ -190,6 +194,12 @@ function icone(ctx, nome, cx, cy, s, cor) {
 // lt = tempo local (s) desde o início do motion; dur = duração total
 export function drawMotion(ctx, W, H, L, lt, opts = {}) {
   const m = L.m || {}, tipo = motionById(m.tipo) ? m.tipo : 'numero', dur = Math.max(0.6, L.out - L.in);
+  // efeitos de tela cheia: valem para tudo o que está abaixo deles no quadro, sem cor nem posição
+  if (motionById(tipo).tela) {
+    ctx.save();
+    if (tipo === 'tv_antiga') tvAntiga(ctx, W, H, ctx.canvas, lt); else tvSemSinal(ctx, W, H, lt);
+    ctx.restore(); return;
+  }
   const k = Math.min(W, H) / 1080, fam = opts.fonte || L.font || 'Poppins';
   const cy = H * (m.posicao === 'alto' ? 0.24 : m.posicao === 'meio' ? 0.5 : 0.72);
   // cor: branco com sombra por padrão; preto se o fundo da faixa for muito claro

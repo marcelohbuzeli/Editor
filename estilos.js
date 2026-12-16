@@ -221,6 +221,10 @@ function capWordFx(ctx, anim, n, i, dt, box, k, fn) {
 // Espaçamento escolhido na legenda: LS = px entre letras (já na escala do vídeo), LF = fator do espaço entre linhas (1 = padrão).
 // Nada se sobrepõe: cada parte (linha pequena, destaque grande, manuscrito, linha de baixo) ganha a própria faixa,
 // medida com folga para a inclinação e para as hastes da fonte manuscrita.
+let ALIGN = 'center', BW = 0; // alinhamento da legenda dentro de um bloco de largura BW
+const capX = (w) => (ALIGN === 'left' || ALIGN === 'justify' ? -1 : ALIGN === 'right' ? 1 : 0) * Math.max(0, BW - w) / 2;
+// justificado: espaço a mais entre as palavras das linhas cheias (a última fica à esquerda)
+const capGap = (lines, li) => (ALIGN === 'justify' && li < lines.length - 1 && lines[li].ids.length > 1 ? (BW - lines[li].w) / (lines[li].ids.length - 1) : 0);
 let LF = 1, STILL = false, NOCOLOR = false;   // STILL: legenda sem animação (a frase inteira aparece de uma vez); NOCOLOR: sem cor na palavra falada
 const BOX_ROT = -2.2 * Math.PI / 180;
 // maior tamanho (até px) em que o texto cabe em room. O espaço escolhido pelo usuário é fixo em px, então só as letras encolhem.
@@ -237,8 +241,9 @@ export function drawCapTpl(ctx, W, tpl, toks, times, s, fs, upper, anim, opt = {
   if (!toks.length) return;
   ctx.save();
   LS = (opt.ls || 0) * (opt.k || 1); LF = (opt.lh || 1.2) / 1.2; setCur(ctx, LS);
+  ALIGN = opt.align || 'center'; BW = W * 0.86;
   STILL = !!opt.still; NOCOLOR = STILL || !!opt.noColor; if (STILL) anim = null;
-  try { capTpl(ctx, W, tpl, toks, times, s, fs, upper, anim); } finally { LS = CUR = 0; LF = 1; STILL = NOCOLOR = false; ctx.restore(); }
+  try { capTpl(ctx, W, tpl, toks, times, s, fs, upper, anim); } finally { LS = CUR = 0; LF = 1; ALIGN = 'center'; STILL = NOCOLOR = false; ctx.restore(); }
 }
 // quebra uma fila de palavras em linhas que cabem em maxW
 function wrapToks(ctx, toks, upper, maxW) {
@@ -326,7 +331,7 @@ function smallRows(ctx, tpl, toks, times, s, px, top, lineS, wr, upper, anim) {
   const b = tpl.base;
   setF(ctx, b, px); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
   wr.lines.forEach((ln, li) => {
-    const cy = top + lineS * (li + 0.5); let x = -ln.w / 2;
+    const cy = top + lineS * (li + 0.5), gap = capGap(wr.lines, li); let x = gap ? -BW / 2 : capX(ln.w) - ln.w / 2;
     for (const i of ln.ids) {
       const t = toks[i], w = wr.ws[i], p = STILL ? 9 : (s - times[i]) / 0.2;
       if (anim) capWordFx(ctx, anim, toks.length, i, s - times[i], { x, y: cy - px / 2, w, h: px }, px / 48, () => { shadowOn(ctx, px); ctx.fillStyle = b.color; ftc(ctx, up(t.t, upper), x + w / 2, cy); });
@@ -334,7 +339,7 @@ function smallRows(ctx, tpl, toks, times, s, px, top, lineS, wr, upper, anim) {
         ctx.save(); ctx.globalAlpha *= eOut(p * 1.4); ctx.translate(x + w / 2, cy + (1 - eOut(p)) * px * 0.35);
         shadowOn(ctx, px); ctx.fillStyle = b.color; ftc(ctx, up(t.t, upper), 0, 0); ctx.restore();
       }
-      x += w + wr.sp;
+      x += w + wr.sp + gap;
     }
   });
 }
@@ -342,7 +347,7 @@ function smallRows(ctx, tpl, toks, times, s, px, top, lineS, wr, upper, anim) {
 function bigCombo(ctx, tpl, label, w, t0, s, px, cy) {
   const p = STILL ? 9 : (s - t0) / 0.28; if (p <= 0) return;
   const d = tpl.disp;
-  ctx.save(); ctx.translate(0, cy); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; setF(ctx, d, px);
+  ctx.save(); ctx.translate(capX(w), cy); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; setF(ctx, d, px);
   if (tpl.combo === 'box') {
     ctx.rotate(BOX_ROT);
     const padX = px * 0.16, bh = px * 1.02, pw = eOut(p * 1.3);
@@ -359,7 +364,7 @@ function bigCombo(ctx, tpl, label, w, t0, s, px, cy) {
 // a outra parte da combinação, logo abaixo do destaque (y = linha de base), revelada da esquerda para a direita
 function scriptPart(ctx, tpl, txt, sk, spx, t0, s, y) {
   const q = STILL ? 1 : cl((s - t0 - 0.05) / 0.45); if (q <= 0) return;
-  ctx.save(); ctx.translate((sk.l - sk.r) / 2, y); ctx.textBaseline = 'alphabetic'; setF(ctx, tpl.scr, spx);
+  ctx.save(); ctx.translate((sk.l - sk.r) / 2 + capX(sk.w), y); ctx.textBaseline = 'alphabetic'; setF(ctx, tpl.scr, spx);
   if (q < 1) { ctx.beginPath(); ctx.rect(-sk.w / 2 - spx, -spx * 2, (sk.w + spx * 2) * eOut(q), spx * 4); ctx.clip(); }
   shadowOn(ctx, spx, 0.5); ctx.fillStyle = tpl.accent; ftc(ctx, txt, 0, 0); ctx.restore();
 }
@@ -370,8 +375,8 @@ function drawCapRun(ctx, W, tpl, toks, times, s, fs, upper, anim) {
   const { lines, ws, sp } = wrapToks(ctx, toks, upper, maxW);
   let active = -1; times.forEach((t, i) => { if (t <= s) active = i; });
   const lh = fs * 1.2 * LF; let y = -(lines.length - 1) * lh / 2;
-  for (const ln of lines) {
-    let x = -ln.w / 2;
+  for (const [li, ln] of lines.entries()) {
+    const gap = capGap(lines, li); let x = gap ? -BW / 2 : capX(ln.w) - ln.w / 2;
     for (const i of ln.ids) {
       const p = STILL ? 9 : (s - times[i]) / 0.22;
       if (anim) capWordFx(ctx, anim, toks.length, i, s - times[i], { x, y: y - fs / 2, w: ws[i], h: fs }, fs / 48, () => { shadowOn(ctx, fs, 0.6); ctx.fillStyle = i === active && !NOCOLOR ? b.active : b.color; ftc(ctx, up(toks[i].t, upper), x + ws[i] / 2, y); });
@@ -381,7 +386,7 @@ function drawCapRun(ctx, W, tpl, toks, times, s, fs, upper, anim) {
         ctx.save(); ctx.translate(x + ws[i] / 2, y); ctx.scale(sc, sc); ctx.globalAlpha *= eOut(p * 1.6);
         shadowOn(ctx, fs, 0.6); ctx.fillStyle = i === active && !NOCOLOR ? b.active : b.color; ftc(ctx, up(toks[i].t, upper), 0, 0); ctx.restore();
       }
-      x += ws[i] + sp;
+      x += ws[i] + sp + gap;
     }
     y += lh;
   }

@@ -9,6 +9,65 @@ const eio = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 const eo = (p) => 1 - Math.pow(1 - cl(p), 3);
 export function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
+// ---------- TV antiga ----------
+let ruidoCv = null;
+function ruido() {
+  if (ruidoCv) return ruidoCv;
+  ruidoCv = document.createElement('canvas'); ruidoCv.width = ruidoCv.height = 256;
+  const x = ruidoCv.getContext('2d'), d = x.createImageData(256, 256), R = rng(77);
+  for (let i = 0; i < d.data.length; i += 4) { const v = R() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+  x.putImageData(d, 0, 0); return ruidoCv;
+}
+// chuvisco + linhas de varredura por cima do que já está no quadro
+function tela(ctx, W, H, t, forca = 1) {
+  const R = rng(Math.floor(t * 30) + 11), k = Math.min(W, H) / 360, passo = 3 * k;
+  ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha *= 0.32 * forca; ctx.imageSmoothingEnabled = false;
+  const n = 256 * k * 1.2, ox = -R() * n, oy = -R() * n;
+  for (let y = oy; y < H; y += n) for (let x = ox; x < W; x += n) ctx.drawImage(ruido(), x, y, n, n);
+  ctx.restore();
+  ctx.save(); ctx.fillStyle = `rgba(0,0,0,${0.26 * forca})`; for (let y = 0; y < H; y += passo) ctx.fillRect(0, y, W, passo * 0.45); ctx.restore();
+}
+// faixas rasgadas para o lado (copia pedaços de img deslocados)
+function faixas(ctx, img, W, H, t, amt, n = 6) {
+  const R = rng(Math.floor(t * 12) + 5);
+  for (let i = 0; i < n; i++) {
+    const y = R() * H, h = (0.015 + R() * 0.09) * H, dx = (R() - 0.5) * 0.3 * W * amt;
+    if (R() < 0.55) ctx.drawImage(img, 0, y * img.height / H, img.width, h * img.height / H, dx, y, W, h);
+  }
+}
+// quadro de "sem sinal": barras coloridas com blocos deslocados
+export function tvSemSinal(ctx, W, H, t) {
+  const c = tmp('tvbars', Math.round(W / 2), Math.round(H / 2)), x = c.getContext('2d');
+  const cores = ['#e8e8e8', '#f4e61e', '#22e6e6', '#35e635', '#e622e6', '#e62a2a', '#2a3ae6'], bw = c.width / cores.length;
+  cores.forEach((cor, i) => { x.fillStyle = cor; x.fillRect(i * bw, 0, bw + 1, c.height); });
+  const R = rng(Math.floor(t * 8) + 2), y0 = c.height * (0.18 + R() * 0.3);
+  const bloco = (y, h, desl) => cores.forEach((_, i) => { x.fillStyle = [ '#12071f', cores[6], cores[4], '#0a0a0a', cores[2], '#3b1280', cores[0] ][(i + desl) % 7]; x.fillRect(i * bw, y, bw + 1, h); });
+  bloco(y0, c.height * 0.08, 2 + Math.floor(R() * 4)); bloco(y0 + c.height * 0.08, c.height * 0.2, Math.floor(R() * 7));
+  ctx.save(); ctx.drawImage(c, 0, 0, W, H); faixas(ctx, c, W, H, t, 0.7, 9);
+  ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha *= 0.3; ctx.drawImage(c, W * 0.012, 0, W, H); ctx.restore();
+  tela(ctx, W, H, t, 1);
+}
+// TV antiga por cima da imagem: cor vazando, faixa de sintonia subindo, rasgos, chuvisco e cantos escuros
+export function tvAntiga(ctx, W, H, img, t) {
+  const src = tmp('tvsrc', img.width, img.height), sx = src.getContext('2d'); sx.clearRect(0, 0, src.width, src.height); sx.drawImage(img, 0, 0);
+  const R = rng(Math.floor(t * 15) + 9), tremor = (R() - 0.5) * 0.006 * W;
+  ctx.save();
+  if (FILTER_OK) ctx.filter = 'saturate(0.75) contrast(1.15) sepia(0.18)';
+  ctx.drawImage(src, tremor, 0, W, H); ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= 0.14; ctx.drawImage(src, W * 0.014, 0, W, H); ctx.restore();
+  // faixa de sintonia: um trecho torto e claro que sobe devagar
+  const by = H * (1 - ((t * 0.35) % 1.2)), bh = H * 0.11;
+  for (let i = 0; i < 8; i++) {
+    const y = by + (i * bh) / 8; if (y < 0 || y + bh / 8 > H) continue;
+    ctx.drawImage(src, 0, y * src.height / H, src.width, (bh / 8) * src.height / H, Math.sin((i / 7) * Math.PI) * W * 0.03 + (R() - 0.5) * W * 0.012, y, W, bh / 8);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(0, by, W, bh);
+  if (R() < 0.18) faixas(ctx, src, W, H, t, 0.45, 4);
+  tela(ctx, W, H, t, 1);
+  const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.56);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.6)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+
 // telas auxiliares (reaproveitadas)
 const pool = new Map();
 function tmp(key, w, h) {
@@ -195,6 +254,11 @@ export const TRANSITIONS = [
     }
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 * amt;
     ctx.drawImage(img, 10 * amt * W / 360, 0, W, H); ctx.restore();
+  } },
+  { id: 'tv', name: 'TV sem sinal', cat: 'Efeitos', dur: 0.7, snd: HIT, draw: (ctx, W, H, A, B, p) => {
+    const img = p < 0.5 ? A : B, amt = Math.sin(Math.PI * p);
+    if (p > 0.28 && p < 0.72) { tvSemSinal(ctx, W, H, p * 1.4); return; }
+    full(ctx, img, W, H); faixas(ctx, img, W, H, p * 1.6, amt * 1.3, 12); tela(ctx, W, H, p * 1.4, amt);
   } },
   { id: 'shake', name: 'Tremor', cat: 'Efeitos', dur: 0.45, snd: HIT, draw: (ctx, W, H, A, B, p) => {
     const amt = Math.sin(Math.PI * p), R = rng(Math.floor(p * 30) + 1), dx = (R() - 0.5) * 0.08 * W * amt, dy = (R() - 0.5) * 0.05 * H * amt;

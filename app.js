@@ -2,13 +2,13 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=44';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=45';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=29';
-import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=3';
-import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=35';
+import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=4';
+import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=36';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -641,7 +641,7 @@ function drawCaption(ctx, W, H, text, cap, s) {
   if (tpl) {
     // modelo de legenda: palavra por palavra, com a combinação de fontes nos destaques (*palavra*)
     const toks = parseMarked(text);
-    drawCapTpl(ctx, W, tpl, toks, capTimes(cap, toks.length), stillPreview ? 1e9 : (s ?? 1e9), fs, c.upper, presetByName(c.anim), { ls: c.ls || 0, lh: c.lh || 1.2, k, still: c.anim === 'none', noColor: c.noColor });
+    drawCapTpl(ctx, W, tpl, toks, capTimes(cap, toks.length), stillPreview ? 1e9 : (s ?? 1e9), fs, c.upper, presetByName(c.anim), { ls: c.ls || 0, lh: c.lh || 1.2, k, still: c.anim === 'none', noColor: c.noColor, align: c.align });
     ctx.restore(); return;
   }
   text = stripMarks(text);
@@ -654,7 +654,18 @@ function drawCaption(ctx, W, H, text, cap, s) {
   const passes = c.shadow > 0 ? 1 + (c.shadow > 60) + (c.shadow > 85) : 1;
   ctx.shadowColor = `rgba(0,0,0,${c.shadow / 100})`; ctx.shadowBlur = c.blur * k * sc; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
   const dx = hasLS ? ls / 2 : 0; // compensa o espaço que sobra depois da última letra
-  for (const ln of lines) { for (let p = 0; p < passes; p++) ctx.fillText(ln, dx, y); y += lh; }
+  const bw = W * 0.86, al = c.align || 'center';
+  for (const [i, ln] of lines.entries()) {
+    const words = al === 'justify' && i < lines.length - 1 ? ln.split(' ') : [ln];
+    // à esquerda/direita: a linha encosta na margem; justificado: abre o espaço entre as palavras (menos na última)
+    const w = ctx.measureText(ln).width, x = al === 'center' ? dx : al === 'right' ? bw / 2 - w / 2 + dx : -bw / 2 + w / 2 + dx;
+    for (let p = 0; p < passes; p++) {
+      if (words.length < 2) { ctx.fillText(ln, x, y); continue; }
+      const ws = words.map((t) => ctx.measureText(t).width), gap = (bw - ws.reduce((a, v) => a + v, 0)) / (words.length - 1);
+      let wx = -bw / 2; words.forEach((t, j) => { ctx.fillText(t, wx + ws[j] / 2 + dx, y); wx += ws[j] + gap; });
+    }
+    y += lh;
+  }
   ctx.restore();
 }
 let scr = null;
@@ -2244,6 +2255,10 @@ function drawMotionLayer(ctx, W, H, L, t, pre) {
   const s = L.in + (t - L.start);
   const sc = kfVal(L, 'scale', s, L.scale ?? 1), x = kfVal(L, 'x', s, L.x ?? 0.5), y = kfVal(L, 'y', s, L.y ?? 0.5);
   const rot = kfVal(L, 'rot', s, L.rot ?? 0), op = clamp(kfVal(L, 'op', s, L.op ?? 1), 0, 1);
+  if (motionById(L.m?.tipo)?.tela) { // efeito de tela cheia: sem transformação nem área de toque
+    if (op > 0) { ctx.save(); ctx.globalAlpha *= op; drawMotion(ctx, W, H, L, s); ctx.restore(); }
+    return;
+  }
   const ay = H * (L.m?.tipo === 'notificacao' ? 0.12 : L.m?.posicao === 'alto' ? 0.24 : L.m?.posicao === 'meio' ? 0.5 : 0.72);
   const cx = x * W, cy = ay + (y - 0.5) * H, k = Math.min(W, H) / 1080;
   ctx.save(); ctx.translate(cx, cy); if (rot) ctx.rotate(rot * Math.PI / 180); ctx.scale(sc, sc); ctx.translate(-W / 2, -ay);
@@ -3455,6 +3470,8 @@ function capStyleHTML() {
     ${rangeRow('cls', 'Espaço entre letras', -10, 60, 1, c.ls || 0, (v) => v, 0)}
     ${rangeRow('clh', 'Espaço entre linhas', 0.6, 2.4, 0.05, c.lh || 1.2, (v) => (+v).toFixed(2), 1.2)}
     ${rangeRow('y', 'Posição', 8, 92, 1, Math.round(c.y * 100), pctf)}
+    <div class="sec">Alinhamento</div>
+    <div class="chips">${[['left', 'Esquerda'], ['center', 'Centro'], ['right', 'Direita'], ['justify', 'Justificado']].map(([k, n]) => `<button class="chip ${(c.align || 'center') === k ? 'on' : ''}" data-cal="${k}">${n}</button>`).join('')}</div>
     <div class="sec">Sombra</div>
     ${rangeRow('shadow', 'Intensidade', 0, 100, 1, c.shadow, pctf)}
     ${rangeRow('blur', 'Desfoque', 0, 40, 1, c.blur, (v) => v)}
@@ -3491,6 +3508,7 @@ function bindCapStyle(b) {
   bindAddFont(b, (id) => { commit(); if (tplById(c.tpl)) c.tfont = id; else c.font = id; savePrefs(); openCaptions('estilo'); document.fonts.load(`${c.weight} 40px ${fontCss(id)}`).then(draw); });
   pick('weight', (v) => { c.weight = +v; document.fonts.load(`${c.weight} 40px ${fontCss(c.font)}`).then(draw); });
   pick('color', (v) => { c.color = v; $('#cap-color', b).value = v; });
+  pick('cal', (v) => { c.align = v; savePrefs(); });
   let pend = null;
   const cc = $('#cap-color', b);
   if (cc) {
@@ -5246,6 +5264,11 @@ function openMotionSheet(id) {
   const exM = motionById(m.tipo)?.ex || {}, usaItens = Array.isArray(exM.itens), usaValor = 'valor' in exM;
   const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias', regressiva: 'Ex.: 10, 30, 1:30' }[m.tipo] || (exM.valor ? 'Ex.: ' + exM.valor : '');
   const T = kfTarget({ type: 'layer', id });
+  if (def.tela) return openSheet('motion', 'Motion · ' + def.nome, `
+    <p class="note">${esc(def.desc)}. Vale para a tela toda no trecho do bloco: puxe as bordas na linha do tempo para mudar a duração.</p>
+    <button class="btn danger" id="mo-del">${inlineIc('trash')} Apagar motion</button>`, (b) => {
+    $('#mo-del', b).onclick = () => { commit(); S.layers = S.layers.filter((x) => x !== L); S.sel = null; closeSheet(); refresh(); };
+  });
   openSheet('motion', 'Motion · ' + def.nome, `
     <div class="sec">Texto</div><input class="tx-in" id="mo-tit" value="${esc(m.titulo || '')}" placeholder="Frase do motion (use *asteriscos* para destacar)">
     ${usaValor ? `<div class="sec">${m.tipo === 'regressiva' ? 'Tempo total' : 'Valor'}</div><input class="tx-in" id="mo-val" value="${esc(m.valor || '')}" placeholder="${dicaValor}">` : ''}
