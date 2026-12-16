@@ -489,11 +489,14 @@ function lockup(ctx, tpl, spec, lt, B, maxW, o = {}) {
   });
   const last = rows[rows.length - 1], top = Math.min(...rows.map((r) => r.y - r.a)), bot = Math.max(...rows.map((r) => r.y + r.d)) + (o.line ? px * 0.24 : 0), off = -(top + bot) / 2;
   // 4) desenho
-  let half = 0;
+  let half = 0, lastCx = 0;
+  const reto = tpl.align === 'left' || tpl.align === 'right', bw = Math.max(...rows.map((r) => r.w));
   rows.forEach((r, i) => {
     const y = r.y + off;
     let cx = r.k === 'scr' ? (r.l - r.r) / 2 : 0;
     if (r.k === 'scr' && o.shift && dw > r.w) cx += (dw - r.w) / 2 * o.shift;
+    if (reto) cx = alinha(tpl, bw, r.w);
+    lastCx = cx;
     half = Math.max(half, Math.abs(cx) + r.w / 2 + Math.max(r.l, r.r));
     const x = cx - r.w / 2, t0 = i * 0.11, p = (lt - t0) / (r.k === 'scr' ? 0.6 : 0.42); if (p <= 0) return;
     ctx.save(); ctx.translate(x, y);
@@ -520,10 +523,12 @@ function lockup(ctx, tpl, spec, lt, B, maxW, o = {}) {
   });
   if (o.line) {
     const w = last.w * 0.92, sy = last.y + off + last.d + px * 0.17;
-    U(ctx, -w / 2, sy - px * 0.08, w, px * 0.16, () => scribble(ctx, -w / 2, w / 2, sy, px * 0.035, (lt - 0.45) / 0.45, tpl.accent, Math.max(1, B * 0.045)));
+    U(ctx, (reto ? lastCx : 0) - w / 2, sy - px * 0.08, w, px * 0.16, () => scribble(ctx, (reto ? lastCx : 0) - w / 2, (reto ? lastCx : 0) + w / 2, sy, px * 0.035, (lt - 0.45) / 0.45, tpl.accent, Math.max(1, B * 0.045)));
   }
   return { w: half * 2 + B * 0.2, h: bot - top + B * 0.2 };
 }
+// alinhamento dos textos de modelo: deslocamento de uma linha de largura w dentro de um bloco de largura bw
+const alinha = (tpl, bw, w) => (tpl.align === 'left' ? -1 : tpl.align === 'right' ? 1 : 0) * (bw - w) / 2;
 const boldOf = (tpl) => (tpl.sans.only ? tpl.sans.weight : Math.max(600, tpl.sans.weight));   // only: a fonte não tem negrito
 const as = (k, lns, x) => lns.map((ln) => ({ k, ln, ...x }));
 
@@ -553,8 +558,9 @@ const DRAW = {
     if (cur.length) rows.push({ ts: cur, w: cw });
     rows.forEach((r, i) => { r.a = Math.max(...r.ts.map((t) => t.a)); r.d = Math.max(...r.ts.map((t) => t.d)); const p = rows[i - 1]; r.y = p ? p.y + Math.max(sx * 1.02, p.d + r.a - sx * 0.02) * (tpl.lf || 1) : r.a; });
     const H = rows[rows.length - 1].y + rows[rows.length - 1].d; let k = 0, mw = 0;
+    const bw = Math.max(...rows.map((r) => r.w));
     for (const r of rows) {
-      let x = -r.w / 2; mw = Math.max(mw, r.w);
+      let x = alinha(tpl, bw, r.w) - r.w / 2; mw = Math.max(mw, r.w);
       for (const t of r.ts) {
         const p = (lt - k * 0.07) / 0.3; k++;
         if (p > 0) {
@@ -577,11 +583,11 @@ const DRAW = {
     const H = (all.length - 1) * lh + a + dd;
     all.forEach((r, j) => {
       const p = (lt - r.e * 0.14) / 0.4; if (p <= 0) return;
-      const y = -H / 2 + a + j * lh, dir = j < E.length ? 1 : -1, w = m[r.i].w, col = hl[r.i] ? tpl.accent : tpl.paper;
+      const y = -H / 2 + a + j * lh, dir = j < E.length ? 1 : -1, w = m[r.i].w, ax = alinha(tpl, Math.max(...m.map((x) => x.w)), w), col = hl[r.i] ? tpl.accent : tpl.paper;
       ctx.save(); ctx.globalAlpha *= eOut(p * 1.4) * [1, 0.6, 0.28][r.e]; ctx.translate(0, r.e ? dir * (1 - eOut(p)) * lh * 0.6 : 0); setF(ctx, d, px);
-      U(ctx, -w / 2, y - a, w, a + dd, () => {
-        if (r.e) { shadowOff(ctx); ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(0.6, px * 0.012); ctx.strokeStyle = col; ftl(ctx, label[r.i], -w / 2, y, true); }
-        else { shadowOn(ctx, px, 0.42); ctx.fillStyle = col; ftl(ctx, label[r.i], -w / 2, y); }
+      U(ctx, ax - w / 2, y - a, w, a + dd, () => {
+        if (r.e) { shadowOff(ctx); ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(0.6, px * 0.012); ctx.strokeStyle = col; ftl(ctx, label[r.i], ax - w / 2, y, true); }
+        else { shadowOn(ctx, px, 0.42); ctx.fillStyle = col; ftl(ctx, label[r.i], ax - w / 2, y); }
       });
       ctx.restore();
     });
@@ -595,7 +601,7 @@ const DRAW = {
     let ws = meas(); const mx = Math.max(...ws); if (mx > maxW) { px *= maxW / mx; ws = meas(); }
     const lh = px * 1.55 * (tpl.lf || 1), cap = ink(ctx, 'H').a, H = (rows.length - 1) * lh + cap; let k = 0;
     rows.forEach((r, i) => {
-      let x = -ws[i] / 2; const y = -H / 2 + cap + i * lh;
+      let x = alinha(tpl, Math.max(...ws), ws[i]) - ws[i] / 2; const y = -H / 2 + cap + i * lh;
       for (const ch of r) {
         const p = (lt - k * 0.035) / 0.12, w = ctx.measureText(ch.c).width, x0 = x; k++;
         if (p > 0 && ch.c.trim()) { ctx.save(); ctx.globalAlpha *= eOut(p); shadowOn(ctx, px, 0.55); ctx.fillStyle = ch.hl ? tpl.accent : tpl.paper; U(ctx, x0, y - cap, w, cap, () => ctx.fillText(ch.c, x0, y + (1 - eOut(p)) * px * 0.3)); ctx.restore(); }

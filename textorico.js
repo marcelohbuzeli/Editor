@@ -97,7 +97,7 @@ export function richLayout(ctx, L, W, H, fontCss, maxW) {
     if (!word.length) return;
     const segs = word.map((p) => measure({ t: p.t, st: p.st })), ww = segs.reduce((a, s) => a + s.w, 0);
     const sp = space && cur.segs.length ? measure({ t: ' ', st: space.st }) : null;
-    if (cur.segs.length && cur.w + (sp ? sp.w : 0) + ww > maxW) { pushLine(); }
+    if (cur.segs.length && cur.w + (sp ? sp.w : 0) + ww > maxW) { cur.wrapped = true; pushLine(); } // quebrou por falta de espaço: pode justificar
     else if (sp) { cur.segs.push(sp); cur.w += sp.w; }
     cur.segs.push(...segs); cur.w += ww; word = []; space = null;
   };
@@ -121,10 +121,13 @@ function drawSeg(ctx, seg, x, y, k, fontCss) {
 export function placeLines(m, align = 'center') {
   let top = -m.h / 2; const out = [];
   for (const ln of m.lines) {
-    const x0 = align === 'left' ? -m.w / 2 : align === 'right' ? m.w / 2 - ln.w : -ln.w / 2;
+    // justificado: abre os espaços das linhas que quebraram sozinhas; a última de cada parágrafo fica à esquerda
+    const gaps = align === 'justify' && ln.wrapped ? ln.segs.filter((s) => s.t === ' ').length : 0;
+    const extra = gaps ? (m.w - ln.w) / gaps : 0, lw = gaps ? m.w : ln.w;
+    const x0 = align === 'left' || align === 'justify' ? -m.w / 2 : align === 'right' ? m.w / 2 - ln.w : -ln.w / 2;
     const base = top + ln.h / 2 + ln.fs * 0.34;
-    let x = x0; const segs = ln.segs.map((s) => { const o = { ...s, x, y: base }; x += s.w; return o; });
-    out.push({ x: x0, y: base, w: ln.w, h: ln.h, top, segs }); top += ln.h;
+    let x = x0; const segs = ln.segs.map((s) => { const o = { ...s, x, y: base, w: s.w + (s.t === ' ' ? extra : 0) }; x += o.w; return o; });
+    out.push({ x: x0, y: base, w: lw, h: ln.h, top, segs }); top += ln.h;
   }
   return out;
 }

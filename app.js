@@ -2,11 +2,11 @@
 // Os vídeos ficam no aparelho. Vão para a nuvem só: a galeria de projetos (dados leves), a transcrição via Groq
 // (se usada) e, no "Editar com IA", a TRANSCRIÇÃO em texto (nunca o vídeo).
 
-import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=43';
+import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=44';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
-import * as RT from './textorico.js?v=28';
+import * as RT from './textorico.js?v=29';
 import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=3';
 import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=35';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
@@ -2270,7 +2270,7 @@ function drawTextLayer(ctx, W, H, L, t, pre) {
   const sc = kfVal(L, 'scale', s, L.scale ?? 1), lx = kfVal(L, 'x', s, L.x ?? 0.5) * W, ly = kfVal(L, 'y', s, L.y ?? 0.5) * H;
   const rot = kfVal(L, 'rot', s, L.rot ?? 0), op = clamp(kfVal(L, 'op', s, L.op ?? 1), 0, 1);
   ctx.save(); ctx.translate(lx, ly); if (rot) ctx.rotate(rot * Math.PI / 180); if (sc !== 1) ctx.scale(sc, sc);
-  const tpl0 = L.layout && capTplOf({ tpl: tplById(L.tpl) ? L.tpl : textTpl().id, tcolor: L.tcolor, tacc: L.tacc }), tpl = tpl0 && { ...tpl0, lf: L.tlh ?? 1, tls: L.tls || 0 };
+  const tpl0 = L.layout && capTplOf({ tpl: tplById(L.tpl) ? L.tpl : textTpl().id, tcolor: L.tcolor, tacc: L.tacc }), tpl = tpl0 && { ...tpl0, lf: L.tlh ?? 1, tls: L.tls || 0, align: L.align };
   if (tpl) {
     // texto de modelo: layout pronto com as fontes, cores e animação do modelo
     const len = L.out - L.in, lt = stillPreview ? Math.max(t - L.start, 2) : t - L.start, B = (L.size || 80) * Math.min(W, H) / 1080;
@@ -2345,6 +2345,7 @@ function openTextSheet(id, fresh = false) {
       ${fmtBtn('b', 'Negrito', '<b>B</b>')}${fmtBtn('i', 'Itálico', '<i style="font-family:Georgia,serif">I</i>')}${fmtBtn('u', 'Sublinhado', '<u>U</u>')}
       <span class="fmt-sep"></span>
       ${fmtBtn('al', 'Alinhar à esquerda', '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg>')}${fmtBtn('ac', 'Centralizar', '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5.5 18h13"/></svg>')}${fmtBtn('ar', 'Alinhar à direita', '<svg viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M7 18h13"/></svg>')}
+      ${fmtBtn('aj', 'Justificar', '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>')}
     </div>
     <div class="sec">Fonte</div>
     <div class="chips" data-keep>${fontChips(L.font)}</div>
@@ -2391,7 +2392,7 @@ function openTextSheet(id, fresh = false) {
       b.querySelector('[data-fmt="b"]').classList.toggle('on', w != null && w >= 700);
       b.querySelector('[data-fmt="i"]').classList.toggle('on', !!st('i'));
       b.querySelector('[data-fmt="u"]').classList.toggle('on', !!st('u'));
-      ['al', 'ac', 'ar'].forEach((k) => b.querySelector(`[data-fmt="${k}"]`).classList.toggle('on', (L.align || 'center') === { al: 'left', ac: 'center', ar: 'right' }[k]));
+      ['al', 'ac', 'ar', 'aj'].forEach((k) => b.querySelector(`[data-fmt="${k}"]`).classList.toggle('on', (L.align || 'center') === { al: 'left', ac: 'center', ar: 'right', aj: 'justify' }[k]));
       const f = st('f'), c = (st('c') || '').toUpperCase();
       b.querySelectorAll('[data-font]').forEach((x) => x.classList.toggle('on', x.dataset.font === f));
       b.querySelectorAll('[data-weight]').forEach((x) => x.classList.toggle('on', +x.dataset.weight === w));
@@ -2434,7 +2435,7 @@ function openTextSheet(id, fresh = false) {
       if (k === 'b') { const w = st('w'); apply('w', w != null && w >= 700 ? 400 : 800); }
       else if (k === 'i') apply('i', !st('i'));
       else if (k === 'u') apply('u', !st('u'));
-      else { commit(); L.align = { al: 'left', ac: 'center', ar: 'right' }[k]; paint(); ui(); draw(); }
+      else { commit(); L.align = { al: 'left', ac: 'center', ar: 'right', aj: 'justify' }[k]; paint(); ui(); draw(); }
     });
     b.querySelectorAll('[data-font]').forEach((el) => el.onclick = () => apply('f', el.dataset.font));
     bindAddFont(b, (fid) => { commit(); RT.applyStyle(L, richSel?.a, richSel?.b, 'f', fid); openTextSheet(L.id); });
@@ -2467,6 +2468,8 @@ function openTplTextSheet(L, T, fresh) {
   openSheet('layer', 'Texto de modelo', `
     <textarea id="tx-text" class="tx-in" rows="3" placeholder="Digite o texto">${esc(L.text)}</textarea>
     <p class="note">${esc(layoutById(L.layout)?.hint || '')} · *asteriscos* = destaque</p>
+    <div class="sec">Alinhamento</div>
+    <div class="chips">${[['left', 'Esquerda'], ['center', 'Centro'], ['right', 'Direita']].map(([k, n]) => `<button class="chip ${(L.align || 'center') === k ? 'on' : ''}" data-tal="${k}">${n}</button>`).join('')}</div>
     <div class="sec">Modelo</div>
     <div class="chips">${TEMPLATES.map((t) => `<button class="chip ${L.tpl === t.id ? 'on' : ''}" data-tt="${t.id}">${t.name}</button>`).join('')}</div>
     <div class="sec">Layout</div>
@@ -2486,6 +2489,7 @@ function openTplTextSheet(L, T, fresh) {
     ta.addEventListener('input', () => { if (!pend) pend = snap(); L.text = ta.value; draw(); clearTimeout(tlT); tlT = setTimeout(renderTimeline, 250); });
     ta.addEventListener('change', () => { if (pend) pushHist(pend); pend = null; renderTimeline(); });
     if (fresh) setTimeout(() => { ta.focus(); ta.select(); }, 60);
+    b.querySelectorAll('[data-tal]').forEach((el) => el.onclick = () => { commit(); L.align = el.dataset.tal; b.querySelectorAll('[data-tal]').forEach((x) => x.classList.toggle('on', x === el)); draw(); });
     b.querySelectorAll('[data-tt]').forEach((el) => el.onclick = () => { commit(); L.tpl = el.dataset.tt; prefs.textTpl = L.tpl; savePrefs(); draw(); openTplTextSheet(L, T); });
     b.querySelectorAll('[data-ll]').forEach((el) => el.onclick = () => {
       commit(); const was = layoutById(L.layout); if (!L.text.trim() || L.text === was?.sample) L.text = layoutById(el.dataset.ll).sample;
