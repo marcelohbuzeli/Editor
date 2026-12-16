@@ -150,7 +150,7 @@ export function drawFlash(ctx, W, H, p) {
   ctx.save(); ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(0, 0, W, H); ctx.restore();
 }
 
-const WH = 'swoosh-curto-1.mp3', WH2 = 'swoosh-curto-2.mp3', WH3 = 'whoosh-15.mp3', HIT = 'hit.mp3', TVS = 'tv-sem-sinal-corte.mp3', FLR = 'flare-3.mp3';
+const WH = 'swoosh-curto-1.mp3', WH2 = 'swoosh-curto-2.mp3', WH3 = 'whoosh-15.mp3', HIT = 'hit.mp3', TVS = 'tv-glitch.mp3', FLR = 'flare-3.mp3';
 // snd: som padrão (arquivo da biblioteca de SFX; '@click' e '@burn' = sons embutidos). dur: duração padrão (s).
 export const TRANSITIONS = [
   // ---------- Básicas ----------

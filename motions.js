@@ -5,13 +5,13 @@
 //   acc = cor de destaque (a cor da marca do cliente); sem cor de marca, o destaque segue o ink (preto e branco).
 // Dados: L.m = { tipo, titulo, itens: [..], valor, icone, posicao: 'alto' | 'baixo' }.
 
-import { tvAntiga, tvSemSinal } from './transicoes.js?v=37';
+import { tvAntiga, tvSemSinal } from './transicoes.js?v=38';
 
 export const MOTIONS = [
   { id: 'numero', nome: 'Número', desc: 'Número grande contando', ex: { titulo: 'de faturamento', valor: 'R$ 10 mil' } },
   { id: 'regressiva', nome: 'Cronômetro regressivo', desc: 'Você define o tempo e ele vai diminuindo', ex: { titulo: '', valor: '10' } },
   { id: 'tv_antiga', nome: 'TV antiga', desc: 'Chuvisco, linhas e imagem falhando', tela: true, ex: { titulo: '' } },
-  { id: 'tv_semsinal', nome: 'TV sem sinal', desc: 'Barras coloridas com falha', tela: true, som: 'tv-sem-sinal.mp3', ex: { titulo: '' } },
+  { id: 'tv_semsinal', nome: 'TV sem sinal', desc: 'Barras coloridas com falha', tela: true, som: 'tv-glitch.mp3', ex: { titulo: '' } },
   { id: 'lista', nome: 'Lista', desc: 'Itens com check, um por vez', ex: { titulo: 'O que você precisa', itens: ['Constância', 'Estratégia', 'Paciência'] } },
   { id: 'passos', nome: 'Passos', desc: 'Passo atual de uma sequência', ex: { titulo: 'Grave o vídeo', valor: '1/3' } },
   { id: 'comparacao', nome: 'Errado × certo', desc: 'Dois lados: o erro e o acerto', ex: { titulo: '', itens: ['Postar sem plano', 'Postar com roteiro'] } },

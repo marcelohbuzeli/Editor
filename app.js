@@ -7,8 +7,8 @@ import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhas
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=29';
-import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=5';
-import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=37';
+import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=6';
+import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=38';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1906,8 +1906,9 @@ function kfSegKeys(T) {
 let sfxIndex = null, sfxPrev = null;
 const sfxCache = new Map();
 // Sons: 'arquivo.mp3' = biblioteca que vem com o editor · 'fs:<prévia>' = som do Freesound (via função sons)
-const TV_SOM = 'tv-sem-sinal.mp3';
+const TV_SOM = 'tv-glitch.mp3';
 async function sfxBytes(file) {
+  if (file.startsWith('tv-sem-sinal')) file = TV_SOM; // nome antigo, salvo em projetos
   if (file.startsWith('fs:')) return (await sbReq('/functions/v1/sons?u=' + encodeURIComponent(file.slice(3)))).arrayBuffer();
   return (await fetch('sfx/lib/' + encodeURIComponent(file))).arrayBuffer();
 }
@@ -5295,7 +5296,7 @@ function openMotionSheet(id) {
   if (def.tela) return openSheet('motion', 'Motion · ' + def.nome, `
     <p class="note">${esc(def.desc)}. Vale para a tela toda no trecho do bloco: puxe as bordas na linha do tempo para mudar a duração.</p>
     <div class="sec">Som</div>
-    <div class="chips">${[[TV_SOM, 'TV sem sinal'], ...(prefs.tvMeu ? [[prefs.tvMeu, prefs.tvSomNome || 'Meu som']] : []), ['', 'Sem som']].map(([k, n]) => `<button class="chip ${motionSom(L) === k ? 'on' : ''}" data-msom="${esc(k)}">${esc(n)}</button>`).join('')}<button class="chip addfont" id="mo-meusom">${inlineIc('plus')} Usar meu som</button></div>
+    <div class="chips">${[[TV_SOM, 'TV glitch'], ...(prefs.tvMeu ? [[prefs.tvMeu, prefs.tvSomNome || 'Meu som']] : []), ['', 'Sem som']].map(([k, n]) => `<button class="chip ${motionSom(L) === k ? 'on' : ''}" data-msom="${esc(k)}">${esc(n)}</button>`).join('')}<button class="chip addfont" id="mo-meusom">${inlineIc('plus')} Usar meu som</button></div>
     <input type="file" id="mo-somfile" accept="audio/*,video/*" hidden>
     <p class="note">O seu arquivo (áudio ou vídeo) vira o som padrão da TV sem sinal, no motion e na transição, e fica salvo só neste aparelho.</p>
     ${rangeRow('mvol', 'Volume', 0, 100, 5, Math.round((L.somVol ?? 0.6) * 100), pctf, 60)}

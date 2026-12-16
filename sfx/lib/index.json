@@ -145,13 +145,18 @@
 "dur": 1.92
 },
 {
-"name": "TV sem sinal",
-"file": "tv-sem-sinal.mp3",
-"dur": 3.0
+"name": "Miau miau triste",
+"file": "miau-triste.mp3",
+"dur": 14.87
 },
 {
-"name": "TV sem sinal (corte)",
-"file": "tv-sem-sinal-corte.mp3",
-"dur": 0.75
+"name": "Rapaz, tá certo isso?",
+"file": "rapaz-ta-certo-isso.mp3",
+"dur": 7.29
+},
+{
+"name": "TV glitch",
+"file": "tv-glitch.mp3",
+"dur": 1.28
 }
 ]
