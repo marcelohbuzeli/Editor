@@ -335,20 +335,24 @@ function envelope(param, pts, fromT, now) {
   param.setValueAtTime(val(fromT), now);
   for (const [t, v] of pts) if (t > fromT) param.linearRampToValueAtTime(v, now + (t - fromT));
 }
+// áudio esticado além do arquivo (antes do começo ou depois do fim): a música dá a volta e repete
+const wrap = (t, d) => ((t % d) + d) % d;
+const loops = (a) => { const d = buffers.get(a.bufferId)?.buffer.duration; return !!d && (a.in < -0.001 || a.out > d + 0.001); };
 function scheduleAudio(fromT, dest, ctx = ac()) {
   const now = ctx.currentTime + (ctx === actx ? 0.06 : 0), T = total(), L = layout(), nodes = [];
   const master = ctx.createGain(); master.connect(dest);
   const mp = masterFadePoints(L); // fades dos clipes com "som junto"
   if (mp.length) envelope(master.gain, mp, fromT, now);
 
-  const add = (buffer, gainVal, tlStart, srcOffset, dur, pts, rate = 1) => {
+  const add = (buffer, gainVal, tlStart, srcOffset, dur, pts, rate = 1, loop = false) => {
     if (dur <= 0.005) return;
     const src = ctx.createBufferSource(); src.buffer = buffer;
     if (rate !== 1) src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = gainVal;
     if (pts) envelope(g.gain, pts, fromT, now);
     src.connect(g).connect(master);
-    src.start(now + Math.max(0, tlStart - fromT), Math.max(0, srcOffset), dur * rate);
+    if (loop) { src.loop = true; src.loopStart = 0; src.loopEnd = buffer.duration; }
+    src.start(now + Math.max(0, tlStart - fromT), loop ? wrap(srcOffset, buffer.duration) : Math.max(0, srcOffset), dur * rate);
     nodes.push(src);
   };
   // áudio original vinculado aos clipes
@@ -398,7 +402,7 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
     const len = aEnd - a.start, fi = Math.min(a.fadeIn || 0, len / 2), fo = Math.min(a.fadeOut || 0, len / 2), v = a.volume ?? 1;
     const pts = hasKf(a, 'vol') ? gainPts(a.start, aEnd, (x) => kfVal(a, 'vol', a.in + x - a.start, v) * fadeMul(x - a.start, len, fi, fo))
       : [[a.start, fi > 0 ? 0 : v], [a.start + fi, v], [aEnd - fo, v], [aEnd, fo > 0 ? 0 : v]];
-    add(b.buffer, v, s0, a.in + (s0 - a.start), e0 - s0, pts);
+    add(b.buffer, v, s0, a.in + (s0 - a.start), e0 - s0, pts, 1, loops(a));
   }
   return { fromT, startCtx: now, nodes, master };
 }
@@ -858,7 +862,7 @@ function renderTimeline() {
     el.insertAdjacentHTML('beforeend', kfMarks(a, a.in, a.out, pps));
     el.onclick = (e) => { e.stopPropagation(); if (el._dragged) { el._dragged = false; return; } pick(e, 'audio', a.id); };
     if (S.sel?.type === 'audio' && S.sel.id === a.id) addHandles(el);
-    bindDrag(el, 'audio', a.id, spanOps(el, a, h, { free: false, maxOut: buffers.get(a.bufferId)?.buffer.duration ?? Infinity }));
+    bindDrag(el, 'audio', a.id, spanOps(el, a, h, { free: false, loop: true, maxOut: Infinity }));
     ta.appendChild(el);
   }
   followScroll(true);
@@ -882,7 +886,7 @@ function drawWave(cv, bufferId, inP, outP, vol, fi, fo, w, volFn, color = WAVE_O
   const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = color;
   const p = b.peaks, rate = 50, len = outP - inP;
   for (let x = 0; x < W; x++) {
-    const tt = inP + (x / W) * len, i = Math.floor(tt * rate);
+    const tt = inP + (x / W) * len, i = Math.floor(wrap(tt, b.buffer.duration) * rate);
     const tl = x / W * len;
     let env = 1;
     if (fi && tl < fi) env = tl / fi;
@@ -956,7 +960,7 @@ function renderToolbar() {
   } else if (sel?.type === 'audio') {
     items = [
       ['scissors', 'Dividir', splitAtPlayhead], ['trash', 'Apagar', () => deleteAudio(sel.id), 'danger'],
-      ['volume', 'Som', openAudioHub], ['target', 'Início aqui', () => audioToPlayhead(sel.id)],
+      ['volume', 'Som', openAudioHub], ['target', 'Início aqui', () => audioToPlayhead(sel.id)], ['redo', 'Repetir até o fim', () => loopAudio(sel.id)],
       ['x', 'Fechar', () => select(null)],
     ];
   } else if (sel?.type === 'layer') {
@@ -1063,6 +1067,16 @@ function splitAudio(id) {
   a.out = a.in + off; a.fadeOut = 0; S.audios.push(na); refresh();
 }
 function deleteAudio(id) { commit(); S.audios = S.audios.filter((a) => a.id !== id); S.sel = null; refresh(); }
+// estica o bloco até o fim do vídeo (a música repete por dentro; as prévias da internet têm só 30 s)
+function loopAudio(id) {
+  const a = S.audios.find((x) => x.id === id); if (!a) return;
+  if (a.start + (a.out - a.in) >= total() - 0.05) return toast('Este áudio já vai até o fim do vídeo');
+  commit();
+  // música de fundo antiga em pedaços: tira os que vinham depois, para não sobrepor
+  if (a.isMusic) S.audios = S.audios.filter((x) => x === a || !x.isMusic || x.start < a.start);
+  a.out = a.in + (total() - a.start);
+  refresh(); toast('Áudio esticado até o fim do vídeo', 2000);
+}
 function audioToPlayhead(id) { const a = S.audios.find((x) => x.id === id); commit(); a.start = S.t; refresh(); }
 function trimAudio(id, side) {
   const a = S.audios.find((x) => x.id === id), off = S.t - a.start;
@@ -1212,6 +1226,7 @@ function grabThumb(v, t) {
   });
 }
 async function addAudioFromFile(f, label, range, opts = {}) {
+  stopPreviews();
   toast(label ? 'Adicionando…' : 'Extraindo áudio…', 60000);
   try {
     const buf = await extractAudio(f);
@@ -1243,7 +1258,7 @@ function closeSheet() {
   if (E.exporting) return toast('Aguarde a exportação terminar');
   $('#sheet').classList.remove('open'); $('#sheet').setAttribute('aria-hidden', 'true'); sheetKind = null;
   document.body.classList.remove('sheet-open'); voltaTopo();
-  renderTimeline(); savePrefs(); if (!E.playing) draw();
+  stopPreviews(); renderTimeline(); savePrefs(); if (!E.playing) draw();
 }
 const RANGE_DEF = { flashDur: 0.3, clickDb: -10, burnDur: 1, burnDb: -12, ls: 100, lx: 50, ly: 50, lv: 0, cv: 100, cfi: 0, cfo: 0, tv: 100, tfi: 0, tfo: 0, ov: 100, v: 100, fi: 0, fo: 0, size: 60, y: 75, shadow: 60, blur: 12 };
 function rangeRow(key, label, min, max, step, val, fmtv, def = RANGE_DEF[key]) {
@@ -1868,6 +1883,8 @@ async function sfxBuffer(file) {
   return sfxCache.get(file);
 }
 function stopSfxPrev() { try { sfxPrev?.stop(); } catch {} sfxPrev = null; }
+// para qualquer prévia (música da internet ou efeito) antes de a trilha entrar na linha do tempo
+function stopPreviews() { stopSfxPrev(); try { itunes.prev?.pause(); } catch {} itunes.tocando = ''; }
 
 // ---------- Efeitos sonoros do Freesound (curadoria) ----------
 // Só sons CC0 (domínio público: uso comercial sem dar crédito), os mais baixados primeiro.
@@ -2506,7 +2523,8 @@ function bindDrag(el, selType, selId, ops) {
     if (E.playing || E.exporting) return false;
     const mode = target?.classList?.contains('lh') ? (target.classList.contains('l') ? 'l' : 'r') : 'm';
     st = { x0: x, mode, before: snap(), moved: false, pps: S.pps, T: total(), pts: snapPoints(selType, selId) };
-    ops.start(st);
+    st.ops = !ops.hold && S.sel?.type === 'multi' && isPicked(selType, selId) ? groupOps(selType, selId) : ops;
+    st.ops.start(st);
     return true;
   };
   // ímã: cortes, começo/fim de clipes, legendas, camadas, áudios e a agulha
@@ -2519,17 +2537,17 @@ function bindDrag(el, selType, selId, ops) {
   const mv = (x) => {
     if (!st) return;
     if (!st.moved && Math.abs(x - st.x0) < 3) return;
-    st.moved = true; ops.move(st, (x - st.x0) / st.pps, snapT);
+    st.moved = true; st.ops.move(st, (x - st.x0) / st.pps, snapT);
     if (!E.playing) draw();
   };
   const finish = () => {
     clearTimeout(lp); lp = null; el.classList.remove('lift'); snapGuide(null);
     if (!st) return;
     const s0 = st; st = null;
-    if (s0.moved) { el._dragged = true; ops.end?.(s0); pushHist(s0.before); refresh(); saveSoon(); setTimeout(() => (el._dragged = false), 120); }
+    if (s0.moved) { el._dragged = true; s0.ops.end?.(s0); pushHist(s0.before); refresh(); saveSoon(); setTimeout(() => (el._dragged = false), 120); }
   };
   const markSel = () => {
-    if (isSel()) return;
+    if (isPicked(selType, selId)) return; // não desfaz a seleção múltipla ao arrastar um dos itens
     S.sel = { type: selType, id: selId };
     document.querySelectorAll('#tl-inner .sel').forEach((x) => x.classList.remove('sel'));
     el.classList.add('sel'); renderToolbar();
@@ -2591,10 +2609,40 @@ function bindDrag(el, selType, selId, ops) {
 function snapPoints(selType, selId) {
   const L = layout(), pts = [0, total(), S.t];
   for (const r of L) pts.push(r.start, r.end);
-  for (const sp of capSpans(L)) if (!(selType === 'caption' && sp.cap.id === selId)) pts.push(sp.start, sp.end);
-  for (const x of S.layers) if (!(selType === 'layer' && x.id === selId)) pts.push(x.start, x.start + lspan(x));
-  for (const a of S.audios) if (!(selType === 'audio' && a.id === selId)) pts.push(a.start, a.start + (a.out - a.in));
+  const skip = (t, id) => (selType === t && selId === id) || isPicked(t, id);
+  for (const sp of capSpans(L)) if (!skip('caption', sp.cap.id)) pts.push(sp.start, sp.end);
+  for (const x of S.layers) if (!skip('layer', x.id)) pts.push(x.start, x.start + lspan(x));
+  for (const a of S.audios) if (!skip('audio', a.id)) pts.push(a.start, a.start + (a.out - a.in));
   return [...new Set(pts.map((p) => Math.round(p * 1000) / 1000))];
+}
+// seleção múltipla: áudios, textos, camadas e legendas andam juntos no tempo
+function pickedFree() {
+  const of = (type, list) => list.filter((x) => isPicked(type, x.id));
+  const items = [...of('layer', S.layers), ...of('audio', S.audios)].map((o) => ({ o, start: o.start }));
+  const caps = of('caption', S.captions).map((c) => ({ c, start: c.start, end: c.end, k: spd(S.clips.find((x) => x.mediaId === c.mediaId) || {}) || 1 }));
+  return { items, caps };
+}
+function shiftPicked(g, dt) {
+  g.items.forEach((x) => (x.o.start = Math.max(0, x.start + dt)));
+  g.caps.forEach((x) => { const d = Math.max(-x.start, dt * x.k); x.c.start = x.start + d; x.c.end = x.end + d; });
+}
+function groupOps(selType, selId) {
+  return {
+    start: (st) => {
+      st.g = pickedFree();
+      const caps = capSpans().filter((sp) => isPicked('caption', sp.cap.id));
+      const starts = [...st.g.items.map((x) => x.start), ...caps.map((sp) => sp.start)];
+      st.min = Math.min(...starts); st.max = Math.max(...starts);
+      const list = selType === 'layer' ? S.layers : S.audios;
+      st.ref = selType === 'caption' ? caps.find((sp) => sp.cap.id === selId)?.start ?? st.min : list.find((x) => x.id === selId).start;
+    },
+    move: (st, dt, snapT) => {
+      // o grupo anda inteiro: ninguém passa do começo (nem do fim) da linha do tempo
+      const d = clamp(snapT(st.ref + dt) - st.ref, -st.min, Math.max(0, st.T - 0.1 - st.max));
+      shiftPicked(st.g, d);
+      document.querySelectorAll('#tl-inner .lay.sel, #tl-inner .aud.sel:not(.linked), #tl-inner .capb.sel').forEach((x) => (x.style.transform = `translateX(${d * st.pps}px)`));
+    },
+  };
 }
 // linha que aparece quando o ímã prende
 function snapGuide(t) {
@@ -2615,12 +2663,14 @@ function spanOps(el, L, h, opt) {
         const ne = snapT(ns + len); if (ne !== ns + len && ne - len >= 0) ns = ne - len;
         L.start = ns;
       } else if (st.mode === 'l') {
-        const end = o.start + len, minS = opt.free ? 0 : Math.max(0, o.start - o.in / k);
+        const end = o.start + len, minS = opt.free || opt.loop ? 0 : Math.max(0, o.start - o.in / k);
         const ns = clamp(snapT(o.start + dt), minS, end - 0.2);
         if (opt.free) { L.start = ns; L.in = 0; L.out = end - ns; } else { L.in = o.in + (ns - o.start) * k; L.start = ns; }
       } else {
         const ne = snapT(o.start + len + dt);
-        L.out = clamp(o.in + (ne - o.start) * k, o.in + 0.2, opt.maxOut);
+        // áudio repete: a alça vai até o fim do vídeo (ou até onde o bloco já ia)
+        const max = opt.loop ? o.in + Math.max(st.T, o.start + len) - o.start : opt.maxOut;
+        L.out = clamp(o.in + (ne - o.start) * k, o.in + 0.2, max);
       }
       el.style.left = (h + L.start * pps) + 'px'; el.style.width = Math.max(3, lspan(L) * pps - 2) + 'px';
     },
@@ -2652,8 +2702,12 @@ function clipOps(el, r, h) {
         S.zooms = S.zooms.filter((z) => z.clipId !== c.id || z.off < clipLen(c));
       } else if (st.ro) {
         const idx = st.ro.idx; st.ro.box.remove(); el.style.opacity = '';
-        const others = S.clips.filter((x) => x !== c); others.splice(idx, 0, c); S.clips = others;
+        const block = st.ro.block, before = layout().find((x) => x.clip.id === c.id)?.start ?? 0;
+        const free = block.length > 1 || S.sel?.type === 'multi' ? pickedFree() : null;
+        const others = S.clips.filter((x) => !block.includes(x)); others.splice(idx, 0, ...block); S.clips = others;
         const r2 = layout().find((x) => x.clip.id === c.id); if (r2) S.t = r2.start;
+        // áudios e camadas selecionados junto com o clipe andam a mesma distância (legendas já seguem o vídeo)
+        if (free && r2) shiftPicked({ items: free.items, caps: [] }, r2.start - before);
       }
     },
   };
@@ -2662,17 +2716,20 @@ function clipOps(el, r, h) {
 function reorderMove(st, el, c, px) {
   snapGuide(null);
   if (!st.ro) {
-    const tr = $('#track-video').getBoundingClientRect(), n = S.clips.length, i0 = S.clips.indexOf(c);
+    const picked = (x) => isPicked('clip', x.id) || isPicked('clipaudio', x.id);
+    const block = picked(c) ? S.clips.filter(picked) : [c], rest = S.clips.filter((x) => !block.includes(x));
+    const tr = $('#track-video').getBoundingClientRect(), n = rest.length + 1, i0 = S.clips.slice(0, S.clips.indexOf(c)).filter((x) => !block.includes(x)).length;
     const W = clamp(Math.floor((innerWidth - 40) / n) - 4, 22, 64), G = 4;
     const box = document.createElement('div'); box.className = 'reorder';
     box.style.top = (tr.top - 6) + 'px'; box.style.height = (tr.height + 12) + 'px';
     const mk = (cl) => { const d = document.createElement('div'); d.className = 'ro-mini'; d.style.width = W + 'px'; const m = media.get(cl.mediaId); if (m?.thumb) d.style.backgroundImage = `url(${m.thumb})`; box.appendChild(d); return d; };
-    const others = S.clips.filter((x) => x !== c).map((cl) => mk(cl)), me = mk(c); me.classList.add('drag');
+    const others = rest.map((cl) => mk(cl)), me = mk(c); me.classList.add('drag');
+    if (block.length > 1) me.innerHTML = `<b class="ro-n">${block.length}</b>`;
     document.body.appendChild(box); el.style.opacity = '0.25';
     // a fileira começa de forma que a miniatura arrastada fique sob o dedo
     let rowL = st.x0 - (i0 * (W + G) + W / 2);
     rowL = clamp(rowL, Math.min(8, innerWidth - n * (W + G) - 8), Math.max(8, innerWidth - n * (W + G) - 8));
-    st.ro = { box, others, me, W, G, rowL, idx: i0, n };
+    st.ro = { box, others, me, W, G, rowL, idx: i0, n, block };
   }
   const R = st.ro, slot = R.W + R.G;
   R.idx = clamp(Math.round((px - R.rowL - R.W / 2) / slot), 0, R.n - 1);
@@ -2901,7 +2958,7 @@ async function musicAdd(f) {
   lib.push({ id: uid(), name: f.name.replace(/\.[^.]+$/, ''), blob: f });
   await dbPut('musicas', lib);
 }
-// aplica a música no vídeo: do início ao fim, no volume baixinho; se for curta (prévia de 30 s) repete até cobrir o vídeo
+// aplica a música no vídeo: um bloco do início ao fim; se for curta (prévia de 30 s) repete por dentro dele
 async function musicApply(file, nome) {
   if (!S.clips.length) return toast('Adicione o vídeo primeiro');
   commit();
@@ -2911,15 +2968,8 @@ async function musicApply(file, nome) {
   const a0 = S.audios[S.audios.length - 1];
   if (!a0 || S.audios.length <= antes) return;
   a0.isMusic = true;
-  const dur = a0.out - a0.in, fim = total();
-  let t = a0.start + dur;
-  while (t < fim - 0.05 && dur > 1) {
-    const len = Math.min(dur, fim - t);
-    S.audios.push({ ...a0, id: uid(), start: t, in: a0.in, out: a0.in + len, fadeIn: 0.3, fadeOut: 0, isMusic: true });
-    t += len;
-  }
-  const ult = S.audios.filter((a) => a.isMusic).pop();
-  if (ult) ult.fadeOut = Math.min(2, (ult.out - ult.in) / 2);
+  a0.out = a0.in + (total() - a0.start); // cobre o vídeo todo; se a música for curta, repete por dentro do bloco
+  a0.fadeOut = Math.min(2, (a0.out - a0.in) / 2);
   refresh();
   closeSheet();
   toast(`Música "${nome}" no vídeo. Abaixe o volume em Áudio.`, 3000);
@@ -2955,6 +3005,7 @@ async function musicIg(x) {
 }
 const musicRows = (list) => list.map((x, i) => `<div class="chips"><button class="chip" data-mplay="${i}" aria-label="Ouvir">${inlineIc('play')}</button><button class="chip" data-mnet="${i}" style="flex:1;text-align:left">${esc(x.name)} · ${esc(x.artist)}</button></div>`).join('');
 async function musicNet(item) {
+  stopPreviews();
   toast('Baixando a música…', 60000);
   try {
     const blob = await (await fetch(item.url)).blob();
@@ -2985,7 +3036,7 @@ async function musicHTML() {
     <div class="sfx-busca"><input type="search" id="mq" placeholder="Nome da música ou artista" enterkeyhint="search" autocomplete="off"><button class="mini add" id="mq-ir" aria-label="Buscar">${inlineIc('search')}</button></div>
     <div id="m-net"><p class="note">Carregando as músicas em alta…</p></div>
     <button class="btn" id="h-music-add">${inlineIc('music')} Salvar música na biblioteca</button>
-    <p class="note">Escolha um áudio ou a gravação de tela do Spotify. Ao tocar numa música ela entra do início em 100%, com fade-out no final; abaixe o volume aqui ou em Som. Fica salva neste aparelho.</p>`;
+    <p class="note">Escolha um áudio ou a gravação de tela do Spotify. Ao tocar numa música ela entra do início em 100%, com fade-out no final; abaixe o volume aqui ou em Som. As músicas da internet são prévias de 30 s (repetem até cobrir o vídeo; arraste as alças do bloco para antes ou depois); para a música inteira, salve o arquivo na biblioteca. Fica salva neste aparelho.</p>`;
 }
 function musicBind(b) {
   bindRanges(b, { mvol: { set: (v) => { S.audios.filter((x) => x.isMusic).forEach((a) => (a.volume = v / 100)); }, fmt: (v) => v + '%', after: renderTimeline } });
@@ -3048,7 +3099,8 @@ function openAudioHub() {
           tfi: { set: (v) => (track.fadeIn = v), fmt: sec, after: renderTimeline },
           tfo: { set: (v) => (track.fadeOut = v), fmt: sec, after: renderTimeline },
         });
-        if (b0) {
+        if (b0 && loops(track)) $('#h-trim', b).innerHTML = '<p class="note">Este áudio está repetindo. Ajuste o tamanho pelas alças na linha do tempo.</p>';
+        else if (b0) {
           let pend = null; const s = { in: track.in, out: track.out };
           makeTrimmer($('#h-trim', b), b0.buffer, s, {
             onChange: () => { if (!pend) pend = snap(); track.in = s.in; track.out = s.out; },

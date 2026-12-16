@@ -850,3 +850,4 @@ body.sem-projeto .home-nota { padding: 14px; }
     .tright .icon { width: 30px; height: 30px; }
   }
 }
+.reorder .ro-n { position: absolute; top: 3px; right: 3px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; display: grid; place-items: center; }
