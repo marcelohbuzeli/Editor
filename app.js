@@ -3003,7 +3003,20 @@ async function musicIg(x) {
     await musicNet(r[0]);
   } catch { toast('Não consegui buscar agora.', 3000); }
 }
-const musicRows = (list) => list.map((x, i) => `<div class="chips"><button class="chip" data-mplay="${i}" aria-label="Ouvir">${inlineIc('play')}</button><button class="chip" data-mnet="${i}" style="flex:1;text-align:left">${esc(x.name)} · ${esc(x.artist)}</button></div>`).join('');
+// músicas INTEIRAS de uso livre (Jamendo, via Openverse): licenças que permitem uso comercial e edição, com crédito
+const LIVRES = [['Animada', 'upbeat'], ['Calma', 'calm ambient'], ['Corporativa', 'corporate'], ['Lo-fi', 'lofi chill'], ['Épica', 'epic cinematic'], ['Violão', 'acoustic guitar']];
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+async function livresBusca(q) {
+  const r = await fetch(`https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&source=jamendo&license_type=commercial,modification&page_size=20`);
+  if (!r.ok) throw new Error('busca ' + r.status);
+  return ((await r.json()).results || []).map((x) => {
+    const id = /trackid=(\d+)/.exec(x.url)?.[1], s = (x.duration || 0) / 1000;
+    const lic = x.license === 'cc0' ? 'domínio público' : 'CC ' + String(x.license).toUpperCase();
+    // este endereço do Jamendo libera o download pelo navegador; o que vem na busca não libera
+    return { s, name: x.title, artist: x.creator, info: `${mmss(s)} · ${lic}`, url: id && `https://mp3d.jamendo.com/download/track/${id}/mp32/`, credit: x.license === 'cc0' ? '' : `♪ ${x.title}, de ${x.creator} (${lic})` };
+  }).filter((x) => x.url && x.s >= 90);
+}
+const musicRows = (list) => list.map((x, i) => `<div class="chips"><button class="chip" data-mplay="${i}" aria-label="Ouvir">${inlineIc('play')}</button><button class="chip" data-mnet="${i}" style="flex:1;text-align:left">${esc(x.name)} · ${esc(x.artist)}${x.info ? ' · ' + esc(x.info) : ''}</button></div>`).join('');
 async function musicNet(item) {
   stopPreviews();
   toast('Baixando a música…', 60000);
@@ -3013,6 +3026,7 @@ async function musicNet(item) {
     const lib = await musicLib();
     if (!lib.some((m) => m.name === `${item.name} - ${item.artist}`)) { lib.push({ id: uid(), name: `${item.name} - ${item.artist}`, blob: file }); await dbPut('musicas', lib); }
     await musicApply(file, `${item.name} - ${item.artist}`);
+    if (item.credit && S.clips.length) toast(`Coloque o crédito na legenda do post: ${item.credit}`, 7000);
   } catch (e) { console.warn(e); toast('Não consegui baixar essa música. Tente outra.', 3500); }
 }
 function musicNetBind(box, list) {
@@ -3030,6 +3044,10 @@ async function musicHTML() {
   return `<div class="sec">Música de fundo</div>
     ${rangeRow('mvol', 'Volume da música', 0, 200, 1, musicVol(), (v) => v + '%', 100)}
     ${lib.length ? lib.map((m) => `<div class="chips"><button class="chip" data-muse="${m.id}">${inlineIc('music')} ${esc(m.name)}</button><button class="chip" data-mdel="${m.id}" style="color:#ff6b6b" aria-label="Apagar da biblioteca">${inlineIc('trash')}</button></div>`).join('') : '<p class="note">Nenhuma música salva ainda.</p>'}
+    <div class="sec">Músicas inteiras (uso livre)</div>
+    <div class="chips">${LIVRES.map(([n], i) => `<button class="chip" data-livre="${i}">${n}</button>`).join('')}</div>
+    <div class="sfx-busca"><input type="search" id="lq" placeholder="Estilo ou clima, em inglês (ex.: happy pop)" enterkeyhint="search" autocomplete="off"><button class="mini add" id="lq-ir" aria-label="Buscar música inteira">${inlineIc('search')}</button></div>
+    <div id="m-livre"><p class="note">Faixas completas, de 1min30 para cima, liberadas para uso comercial. Quando a licença for CC BY, dê o crédito na legenda.</p></div>
     <div class="sec">Em alta no Instagram</div>
     <div id="m-ig"></div>
     <div class="sec">Buscar música na internet</div>
@@ -3048,6 +3066,18 @@ function musicBind(b) {
     igBox.innerHTML = `<p class="note">Radar de Trends de ${esc(ig.dia)}</p>` + ig.lista.map((x, i) => `<div class="chips"><button class="chip" data-mig="${i}" style="flex:1;text-align:left">${inlineIc('music')} ${esc(x.nome)}${x.artista ? ' · ' + esc(x.artista) : ''}</button></div>`).join('');
     igBox.querySelectorAll('[data-mig]').forEach((el) => (el.onclick = () => musicIg(ig.lista[+el.dataset.mig])));
   } else igBox.innerHTML = '<p class="note">Abra Trends no Dashplasso (o Jarvis lê o Instagram todo dia) e a lista aparece aqui.</p>';
+  const livre = $('#m-livre', b);
+  const buscarLivre = async (q) => {
+    if (!q) return;
+    livre.innerHTML = '<p class="note">Buscando…</p>';
+    try {
+      const list = await livresBusca(q);
+      livre.innerHTML = list.length ? `<p class="note">Faixas completas. Ouça e toque no nome para usar.</p>${musicRows(list)}` : '<p class="note">Nada com 1min30 ou mais. Tente outra palavra, em inglês.</p>';
+      musicNetBind(livre, list);
+    } catch { livre.innerHTML = '<p class="note">Não consegui buscar agora. Tente de novo daqui a pouco.</p>'; }
+  };
+  b.querySelectorAll('[data-livre]').forEach((el) => (el.onclick = () => buscarLivre(LIVRES[+el.dataset.livre][1])));
+  $('#lq-ir', b).onclick = () => buscarLivre($('#lq', b).value.trim()); $('#lq', b).onkeydown = (e) => { if (e.key === 'Enter') buscarLivre($('#lq', b).value.trim()); };
   const net = $('#m-net', b);
   const mostrar = (titulo, list) => { net.innerHTML = list.length ? `<p class="note">${titulo}</p>${musicRows(list)}` : '<p class="note">Nada encontrado.</p>'; musicNetBind(net, list); };
   itunesTop().then((l) => { if (!$('#mq', b).value) mostrar('Em alta hoje no Brasil (prévia de 30 s, repete até cobrir o vídeo)', l); }).catch(() => (net.innerHTML = '<p class="note">Sem internet para buscar as músicas.</p>'));
