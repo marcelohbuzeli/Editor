@@ -3668,10 +3668,10 @@ async function transcribeAll(st) {
   refresh(); saveSoon();
 }
 
-// ---------- Ajuste de cor (brilho, contraste, saturação, matiz verde↔roxo, vinheta preta/branca, borda desfocada) via WebGL ----------
+// ---------- Ajuste de cor (brilho, contraste, saturação, matiz verde↔roxo, temperatura fria↔quente, vinheta preta/branca, borda desfocada) via WebGL ----------
 // color = { b, c, s, h (-100..100), v: vinheta 0..100, vw: vinheta branca, e: borda desfocada 0..100 }
 // granulado de filme: g = quantidade 0..100, gs = tamanho do grão 0..100, gf = suavidade 0..100 (grão macio, com um toque de desfoque)
-function hasColor(c) { return !!c && !!(c.b || c.c || c.s || c.h || c.v || c.e || c.g); }
+function hasColor(c) { return !!c && !!(c.b || c.c || c.s || c.h || c.t || c.v || c.e || c.g); }
 var grainT = 0; // tempo do quadro sendo desenhado: o grão muda 24 vezes por segundo, como na película
 // referências de película (grão macio, nunca "chiado digital")
 const GRAIN_PRESETS = [
@@ -3687,7 +3687,7 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-varying vec2 uv;uniform sampler2D tex;uniform vec4 adj;uniform vec4 fx;uniform vec4 scr;uniform vec4 gr;
+varying vec2 uv;uniform sampler2D tex;uniform vec4 adj;uniform vec4 fx;uniform vec4 scr;uniform vec4 gr;uniform float temp;
 float hsh(vec2 p){ p=fract(p*vec2(0.1031,0.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(hsh(i),hsh(i+vec2(1.0,0.0)),f.x),mix(hsh(i+vec2(0.0,1.0)),hsh(i+vec2(1.0,1.0)),f.x),f.y); }
@@ -3711,6 +3711,8 @@ void main(){
   float l=dot(c,vec3(0.2126,0.7152,0.0722));
   c=mix(vec3(l),c,1.0+adj.z);
   c+=adj.w*vec3(0.08,-0.12,0.11);
+  // temperatura: ganho no vermelho e no azul (preto continua preto)
+  c*=vec3(1.0+temp*0.22,1.0+temp*0.04,1.0-temp*0.24);
   if(fx.x>0.0){ float v=smoothstep(0.32,1.08,r); c=mix(c,vec3(fx.y),clamp(v*v*(1.6-0.6*v)*fx.x*1.25,0.0,1.0)); }
   if(gr.x>0.0){
     // granulado de película: ruído macio (interpolado) em 2 camadas, mais forte nos meios-tons, quase sem cor
@@ -3739,7 +3741,7 @@ function glFor(W, H) {
       const ap = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
       const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
       [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
-      g = { gl, cv, uRect: gl.getUniformLocation(pr, 'rect'), uAdj: gl.getUniformLocation(pr, 'adj'), uFx: gl.getUniformLocation(pr, 'fx'), uScr: gl.getUniformLocation(pr, 'scr'), uGr: gl.getUniformLocation(pr, 'gr') };
+      g = { gl, cv, uRect: gl.getUniformLocation(pr, 'rect'), uAdj: gl.getUniformLocation(pr, 'adj'), uFx: gl.getUniformLocation(pr, 'fx'), uScr: gl.getUniformLocation(pr, 'scr'), uGr: gl.getUniformLocation(pr, 'gr'), uTemp: gl.getUniformLocation(pr, 'temp') };
     }
   } catch (e) { console.warn('ajuste de cor indisponível', e); g = null; }
   if (glPool.size >= 3) glPool.clear();
@@ -3755,6 +3757,7 @@ function colorPass(ctx, W, H, src, x, y, w, h, col) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.uniform4f(g.uRect, x / W, y / H, w / W, h / H);
     gl.uniform4f(g.uAdj, (col.b || 0) / 100, (col.c || 0) / 100, (col.s || 0) / 100, (col.h || 0) / 100);
+    gl.uniform1f(g.uTemp, (col.t || 0) / 100);
     gl.uniform4f(g.uFx, (col.v || 0) / 100, col.vw ? 1 : 0, (col.e || 0) / 100, 0);
     gl.uniform4f(g.uScr, W, H, W / Math.max(1, w), W / Math.max(1, h));   // zw: quanto 1 largura de tela vale na textura
     // grão: tamanho de ~1,1 a 4,2 px (em tela de 1080), muda a cada 1/24 s
@@ -3778,12 +3781,15 @@ function openColor(kind, id) {
   if (!tg.color) tg.color = { b: 0, c: 0, s: 0, h: 0 };
   const col = tg.color, sg = (v) => (v > 0 ? '+' : '') + Math.round(v);
   const tint = (v) => (v < 0 ? 'verde ' : v > 0 ? 'roxo ' : '') + sg(v);
+  const temp = (v) => (v < 0 ? 'fria ' : v > 0 ? 'quente ' : '') + sg(v);
   openSheet('color', kind === 'clip' ? 'Ajustes do clipe' : 'Camada de ajuste', `
     ${rangeRow('cb', 'Brilho', -100, 100, 1, col.b || 0, sg, 0)}
     ${rangeRow('cc', 'Contraste', -100, 100, 1, col.c || 0, sg, 0)}
     ${rangeRow('cs', 'Saturação', -100, 100, 1, col.s || 0, sg, 0)}
     ${rangeRow('ch', 'Matiz', -100, 100, 1, col.h || 0, tint, 0)}
     <div class="tintbar"><span>verde</span><span>roxo</span></div>
+    ${rangeRow('ct', 'Temperatura', -100, 100, 1, col.t || 0, temp, 0)}
+    <div class="tintbar temp"><span>fria</span><span>quente</span></div>
     <div class="sec">Vinheta e borda</div>
     ${rangeRow('cv', 'Vinheta', 0, 100, 1, col.v || 0, (v) => Math.round(v), 0)}
     <div class="chips"><button class="chip ${!col.vw ? 'on' : ''}" data-vw="0">Vinheta preta</button><button class="chip ${col.vw ? 'on' : ''}" data-vw="1">Vinheta branca</button></div>
@@ -3800,6 +3806,7 @@ function openColor(kind, id) {
     bindRanges(b, {
       cb: { set: (v) => (col.b = v), fmt: sg }, cc: { set: (v) => (col.c = v), fmt: sg },
       cs: { set: (v) => (col.s = v), fmt: sg }, ch: { set: (v) => (col.h = v), fmt: tint },
+      ct: { set: (v) => (col.t = v), fmt: temp },
       cv: { set: (v) => (col.v = v), fmt: (v) => Math.round(v) }, ce: { set: (v) => (col.e = v), fmt: (v) => Math.round(v) },
       cg: { set: (v) => (col.g = v), fmt: (v) => Math.round(v) }, cgs: { set: (v) => (col.gs = v), fmt: (v) => Math.round(v) }, cgf: { set: (v) => (col.gf = v), fmt: (v) => Math.round(v) },
     });
@@ -3810,7 +3817,7 @@ function openColor(kind, id) {
       commit(); col.vw = el.dataset.vw === '1'; if (!col.v) col.v = 45;
       b.querySelectorAll('[data-vw]').forEach((x) => x.classList.toggle('on', x === el)); draw(); openColor(kind, id);
     });
-    $('#c-reset', b).onclick = () => { commit(); Object.assign(col, { b: 0, c: 0, s: 0, h: 0, v: 0, vw: false, e: 0, g: 0 }); refresh(); openColor(kind, id); };
+    $('#c-reset', b).onclick = () => { commit(); Object.assign(col, { b: 0, c: 0, s: 0, h: 0, t: 0, v: 0, vw: false, e: 0, g: 0 }); refresh(); openColor(kind, id); };
   });
 }
 

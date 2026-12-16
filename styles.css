@@ -268,6 +268,7 @@ video.result { width: 100%; max-height: 30dvh; border-radius: var(--r-sm); backg
 .trim-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 14px 0; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .trim-info .chip { height: 32px; padding: 0 12px; font-size: 12px; }
 .tintbar { display: flex; justify-content: space-between; margin: -6px 60px 10px 108px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #3fae5a, #777 50%, #9b4fd1); font-size: 0; }
+.tintbar.temp { background: linear-gradient(90deg, #3f7fe0, #777 50%, #f0942e); }
 
 /* ---------- keyframes ---------- */
 .kf-nav { display: flex; align-items: center; gap: 10px; margin: 2px 0 2px; }
