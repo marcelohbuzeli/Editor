@@ -23,6 +23,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---------- Ícones ----------
 const ICONS = {
+  dropper: '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3z"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4z"/>',
@@ -1712,7 +1713,7 @@ function kfTarget(sel = S.sel) {
   }
   if (sel.type === 'layer') {
     const o = S.layers.find((x) => x.id === sel.id); if (!o || o.kind === 'adjust') return null;
-    return { kind: 'layer', o, name: o.kind === 'image' ? 'Camada de imagem' : o.kind === 'text' ? 'Texto' : 'Camada de vídeo', props: [...KF_VIS, ...(o.kind === 'video' ? ['vol'] : [])],
+    return { kind: 'layer', o, name: o.kind === 'image' ? 'Camada de imagem' : o.kind === 'text' ? 'Texto' : o.kind === 'motion' ? 'Motion' : 'Camada de vídeo', props: [...KF_VIS, ...(o.kind === 'video' ? ['vol'] : [])],
       a: o.start, b: o.start + lspan(o), src: (t) => lsrc(o, t), tl: (s) => o.start + (s - o.in) / lspd(o) };
   }
   if (sel.type === 'audio') {
@@ -2222,7 +2223,7 @@ function drawLayers(ctx, W, H, t, pre) {
     let src, sw, sh;
     if (L.kind === 'adjust') continue;
     if (L.kind === 'text') { drawTextLayer(ctx, W, H, L, t, pre); continue; }
-    if (L.kind === 'motion') { drawMotion(ctx, W, H, L, L.in + (t - L.start), { parado: stillPreview }); continue; }
+    if (L.kind === 'motion') { drawMotionLayer(ctx, W, H, L, t, pre); continue; }
     if (L.kind === 'image') { const im = images.get(L.srcId); if (!im) continue; src = pre && !E.exporting ? (im.pv || im.img) : im.img; sw = im.w; sh = im.h; }
     else { const v = layerEls.get(L.id); if (!v || v.readyState < 2) continue; src = v; sw = v.videoWidth; sh = v.videoHeight; }
     if (!sw || !sh) continue;
@@ -2237,6 +2238,25 @@ function drawLayers(ctx, W, H, t, pre) {
     ctx.restore();
     if (pre) layerRects.push({ id: L.id, x, y, w, h });
   }
+}
+// motion com posição e tamanho ajustáveis: x/y = 0.5 é o lugar do modelo (Em cima, Meio, Embaixo); aceita keyframes
+function drawMotionLayer(ctx, W, H, L, t, pre) {
+  const s = L.in + (t - L.start);
+  const sc = kfVal(L, 'scale', s, L.scale ?? 1), x = kfVal(L, 'x', s, L.x ?? 0.5), y = kfVal(L, 'y', s, L.y ?? 0.5);
+  const rot = kfVal(L, 'rot', s, L.rot ?? 0), op = clamp(kfVal(L, 'op', s, L.op ?? 1), 0, 1);
+  const ay = H * (L.m?.tipo === 'notificacao' ? 0.12 : L.m?.posicao === 'alto' ? 0.24 : L.m?.posicao === 'meio' ? 0.5 : 0.72);
+  const cx = x * W, cy = ay + (y - 0.5) * H, k = Math.min(W, H) / 1080;
+  ctx.save(); ctx.translate(cx, cy); if (rot) ctx.rotate(rot * Math.PI / 180); ctx.scale(sc, sc); ctx.translate(-W / 2, -ay);
+  ctx.globalAlpha *= op;
+  if (op > 0) drawMotion(ctx, W, H, L, s, { parado: stillPreview });
+  ctx.restore();
+  if (!pre) return;
+  // área de toque na prévia (arrastar para mover, pinça para mudar o tamanho)
+  const w = 0.8 * W * sc, h = (L.m?.tipo === 'notificacao' ? 200 : 440) * k * sc;
+  if (S.sel?.type === 'layer' && S.sel.id === L.id && !E.playing && !FSP.on) {
+    ctx.save(); ctx.strokeStyle = '#FF8A50'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeRect(cx - w / 2, cy - h / 2, w, h); ctx.restore();
+  }
+  layerRects.push({ id: L.id, x: cx - w / 2, y: cy - h / 2, w, h });
 }
 // ---------- Camada de texto (texto livre, independente das legendas automáticas) ----------
 const TEXT_BG = ['#000000', '#FFFFFF', '#EEF2F8', '#F1D3B0', '#F7E8B0', '#FFD84D', '#D7FF3A', '#FF6A3D', '#E53950', '#7C4DFF', '#9DB4DE', '#2453C6'];
@@ -2956,7 +2976,7 @@ pv.addEventListener('pointermove', (e) => {
 });
 const endPtr = (e) => {
   ptrs.delete(e.pointerId);
-  if (ldrag && ptrs.size === 0) { guides = null; draw(); if (ldrag.moved) { pushHist(ldrag.pend); renderTimeline(); } ldrag = null; if (sheetKind === 'layer' && S.sel) openLayerSheet(S.sel.id); kfSync(); }
+  if (ldrag && ptrs.size === 0) { guides = null; draw(); if (ldrag.moved) { pushHist(ldrag.pend); renderTimeline(); } ldrag = null; if (sheetKind === 'layer' && S.sel) openLayerSheet(S.sel.id); if (sheetKind === 'motion' && S.sel) openMotionSheet(S.sel.id); kfSync(); }
 };
 pv.addEventListener('pointerup', endPtr); pv.addEventListener('pointercancel', endPtr);
 
@@ -5188,6 +5208,19 @@ function ajustaRegressiva(L, avisar) {
   L.out = L.in + dur;
   if (avisar && cabe < tot) toast(`O vídeo só tem ${Math.floor(cabe)} s daqui até o fim: o cronômetro não chega a zero`, 3500);
 }
+let corAberta = false; // a galeria de cores continua aberta enquanto se experimenta
+// conta-gotas: o do sistema (Chrome no computador) pega de qualquer lugar da tela; no iPhone e outros, um toque na prévia
+function contaGotas(usar) {
+  if (window.EyeDropper) { new window.EyeDropper().open().then((r) => usar(r.sRGBHex)).catch(() => {}); return; }
+  toast('Toque na prévia para pegar a cor', 3000);
+  pv.addEventListener('pointerdown', (e) => {
+    if (sheetKind !== 'motion') return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    const r = pv.getBoundingClientRect(), x = clamp(Math.floor((e.clientX - r.left) * pv.width / r.width), 0, pv.width - 1), y = clamp(Math.floor((e.clientY - r.top) * pv.height / r.height), 0, pv.height - 1);
+    const d = pctx.getImageData(x, y, 1, 1).data;
+    usar('#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join(''));
+  }, { capture: true, once: true });
+}
 async function openMotionGallery() {
   if (!S.clips.length) return toast('Adicione um vídeo primeiro', 2500);
   const acc = await corMarcaAtual();
@@ -5208,27 +5241,44 @@ function openMotionSheet(id) {
   const m = L.m, def = motionById(m.tipo) || MOTIONS[0];
   const exM = motionById(m.tipo)?.ex || {}, usaItens = Array.isArray(exM.itens), usaValor = 'valor' in exM;
   const dicaValor = { numero: 'Ex.: R$ 10 mil, 87%, 3x', passos: 'Ex.: 2/3 (passo atual / total)', barra: 'Ex.: 87%', grafico: 'Ex.: +300%', tempo: 'Ex.: 30 dias', regressiva: 'Ex.: 10, 30, 1:30' }[m.tipo] || (exM.valor ? 'Ex.: ' + exM.valor : '');
+  const T = kfTarget({ type: 'layer', id });
   openSheet('motion', 'Motion · ' + def.nome, `
     <div class="sec">Texto</div><input class="tx-in" id="mo-tit" value="${esc(m.titulo || '')}" placeholder="Frase do motion (use *asteriscos* para destacar)">
     ${usaValor ? `<div class="sec">${m.tipo === 'regressiva' ? 'Tempo total' : 'Valor'}</div><input class="tx-in" id="mo-val" value="${esc(m.valor || '')}" placeholder="${dicaValor}">` : ''}
     ${usaItens ? `<div class="sec">${m.tipo === 'comparacao' ? 'Errado e certo (uma linha cada)' : 'Itens (um por linha, até 4)'}</div><textarea class="tx-in" id="mo-it" rows="4">${esc((m.itens || []).join('\n'))}</textarea>` : ''}
     ${m.tipo === 'icone' ? `<div class="sec">Ícone</div><div class="chips">${ICONES.map((i) => `<button class="chip ${m.icone === i ? 'on' : ''}" data-ic="${i}">${i}</button>`).join('')}</div>` : ''}
-    <div class="sec">Posição</div><div class="chips">${[['alto', 'Em cima'], ['meio', 'Meio'], ['baixo', 'Embaixo']].map(([k, l]) => `<button class="chip ${(m.posicao || 'baixo') === k ? 'on' : ''}" data-pos="${k}">${l}</button>`).join('')}</div>
+    <div class="sec">Tamanho e posição</div>
+    ${rangeRow('msc', 'Tamanho', 30, 300, 1, Math.round(kfGet(T, 'scale') * 100), pctf, 100)}
+    ${rangeRow('mx', 'Horizontal', 0, 100, 1, Math.round(kfGet(T, 'x') * 100), pctf, 50)}
+    ${rangeRow('my', 'Vertical', 0, 100, 1, Math.round(kfGet(T, 'y') * 100), pctf, 50)}
+    <p class="note">Você também pode arrastar o motion na prévia (no toque, pinça muda o tamanho).</p>
+    <div class="chips">${[['alto', 'Em cima'], ['meio', 'Meio'], ['baixo', 'Embaixo']].map(([k, l]) => `<button class="chip ${(m.posicao || 'baixo') === k ? 'on' : ''}" data-pos="${k}">${l}</button>`).join('')}</div>
     <div class="sec">Cor do texto</div><div class="chips">${[['auto', 'Automática'], ['#FFFFFF', 'Branco'], ['#111111', 'Preto']].map(([k, l]) => `<button class="chip ${(L.cor?.ink || 'auto') === k ? 'on' : ''}" data-ink="${k}">${l}</button>`).join('')}</div>
     <div class="sec">Cor de destaque</div>
-    <div class="row"><label>Usar cor de destaque</label><span class="spacer"></span><input type="checkbox" class="tg" id="mo-acc-on" ${L.cor?.acc ? 'checked' : ''}><input type="color" id="mo-acc" value="${esc(L.cor?.acc || '#7CFF4F')}" style="margin-left:10px"></div>
+    <div class="chips"><button class="chip" id="mo-acc-btn" aria-expanded="${corAberta}">${L.cor?.acc ? `<i class="sw-mini" style="background:${esc(L.cor.acc)}"></i> ${esc(L.cor.acc)}` : 'Sem destaque'}</button></div>
+    <div class="chips" id="mo-acc-gal" ${corAberta ? '' : 'hidden'}>
+      <button class="chip ${L.cor?.acc ? '' : 'on'}" data-acc="">Nenhuma</button>
+      ${TPL_COLORS.map((x) => `<button class="sw ${(L.cor?.acc || '').toUpperCase() === x ? 'on' : ''}" data-acc="${x}" style="background:${x}" aria-label="Cor ${x}"></button>`).join('')}
+      <button class="chip" id="mo-gotas">${inlineIc('dropper')} Conta-gotas</button>
+    </div>
     <p class="note">Sem destaque, o motion fica em preto e branco. A cor da marca vem do kit (Configurações → Kit da marca). A duração muda puxando as bordas na linha do tempo.</p>
     <button class="btn danger" id="mo-del">${inlineIc('trash')} Apagar motion</button>`, (b) => {
     const mud = (fn) => { commit(); fn(); refresh(); };
+    bindRanges(b, {
+      msc: { set: (v) => kfPut(T, 'scale', v / 100), fmt: pctf, after: renderTimeline },
+      mx: { set: (v) => kfPut(T, 'x', v / 100), fmt: pctf, after: renderTimeline },
+      my: { set: (v) => kfPut(T, 'y', v / 100), fmt: pctf, after: renderTimeline },
+    });
     $('#mo-tit', b).oninput = (e) => { m.titulo = e.target.value.slice(0, 80); refresh(); };
     const v = $('#mo-val', b); if (v) { v.oninput = (e) => { m.valor = e.target.value.slice(0, 20); ajustaRegressiva(L); refresh(); }; v.onchange = () => ajustaRegressiva(L, true); }
     const it = $('#mo-it', b); if (it) it.oninput = (e) => { m.itens = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 4); refresh(); };
     b.querySelectorAll('[data-ic]').forEach((el) => el.onclick = () => mud(() => { m.icone = el.dataset.ic; b.querySelectorAll('[data-ic]').forEach((x) => x.classList.toggle('on', x === el)); }));
-    b.querySelectorAll('[data-pos]').forEach((el) => el.onclick = () => mud(() => { m.posicao = el.dataset.pos; b.querySelectorAll('[data-pos]').forEach((x) => x.classList.toggle('on', x === el)); }));
+    b.querySelectorAll('[data-pos]').forEach((el) => el.onclick = () => mud(() => { m.posicao = el.dataset.pos; delete L.x; delete L.y; if (L.kf) { delete L.kf.x; delete L.kf.y; } b.querySelectorAll('[data-pos]').forEach((x) => x.classList.toggle('on', x === el)); openMotionSheet(id); }));
     b.querySelectorAll('[data-ink]').forEach((el) => el.onclick = () => mud(() => { L.cor = { ...L.cor, ink: el.dataset.ink }; b.querySelectorAll('[data-ink]').forEach((x) => x.classList.toggle('on', x === el)); }));
-    const on = $('#mo-acc-on', b), cor = $('#mo-acc', b);
-    on.onchange = () => mud(() => { L.cor = { ...L.cor, acc: on.checked ? cor.value.toUpperCase() : null }; });
-    cor.oninput = () => { if (on.checked) { L.cor = { ...L.cor, acc: cor.value.toUpperCase() }; refresh(); } };
+    const aplica = (hex) => { mud(() => { L.cor = { ...L.cor, acc: hex ? hex.toUpperCase() : null }; }); openMotionSheet(id); };
+    $('#mo-acc-btn', b).onclick = () => { corAberta = !corAberta; $('#mo-acc-gal', b).hidden = !corAberta; $('#mo-acc-btn', b).setAttribute('aria-expanded', corAberta); if (corAberta) $('#mo-acc-gal', b).scrollIntoView({ block: 'nearest' }); };
+    b.querySelectorAll('[data-acc]').forEach((el) => (el.onclick = () => aplica(el.dataset.acc)));
+    $('#mo-gotas', b).onclick = () => contaGotas(aplica);
     $('#mo-del', b).onclick = () => { commit(); S.layers = S.layers.filter((x) => x !== L); S.sel = null; closeSheet(); refresh(); };
   });
 }

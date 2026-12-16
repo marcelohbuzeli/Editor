@@ -851,3 +851,5 @@ body.sem-projeto .home-nota { padding: 14px; }
   }
 }
 .reorder .ro-n { position: absolute; top: 3px; right: 3px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.sw-mini { display: inline-block; width: 16px; height: 16px; border-radius: 5px; border: 1px solid var(--line-2); vertical-align: -3px; margin-right: 6px; }
+#mo-acc-gal[hidden] { display: none; }
