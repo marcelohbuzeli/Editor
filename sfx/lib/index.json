@@ -143,5 +143,15 @@
 "name": "Swoosh 5",
 "file": "swoosh-5.mp3",
 "dur": 1.92
+},
+{
+"name": "TV sem sinal",
+"file": "tv-sem-sinal.mp3",
+"dur": 3.0
+},
+{
+"name": "TV sem sinal (corte)",
+"file": "tv-sem-sinal-corte.mp3",
+"dur": 0.75
 }
 ]

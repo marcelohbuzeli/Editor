@@ -150,7 +150,7 @@ export function drawFlash(ctx, W, H, p) {
   ctx.save(); ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(0, 0, W, H); ctx.restore();
 }
 
-const WH = 'swoosh-curto-1.mp3', WH2 = 'swoosh-curto-2.mp3', WH3 = 'whoosh-15.mp3', HIT = 'hit.mp3', FLR = 'flare-3.mp3';
+const WH = 'swoosh-curto-1.mp3', WH2 = 'swoosh-curto-2.mp3', WH3 = 'whoosh-15.mp3', HIT = 'hit.mp3', TVS = 'tv-sem-sinal-corte.mp3', FLR = 'flare-3.mp3';
 // snd: som padrão (arquivo da biblioteca de SFX; '@click' e '@burn' = sons embutidos). dur: duração padrão (s).
 export const TRANSITIONS = [
   // ---------- Básicas ----------
@@ -255,7 +255,7 @@ export const TRANSITIONS = [
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 * amt;
     ctx.drawImage(img, 10 * amt * W / 360, 0, W, H); ctx.restore();
   } },
-  { id: 'tv', name: 'TV sem sinal', cat: 'Efeitos', dur: 0.7, snd: HIT, draw: (ctx, W, H, A, B, p) => {
+  { id: 'tv', name: 'TV sem sinal', cat: 'Efeitos', dur: 0.7, snd: TVS, draw: (ctx, W, H, A, B, p) => {
     const img = p < 0.5 ? A : B, amt = Math.sin(Math.PI * p);
     if (p > 0.28 && p < 0.72) { tvSemSinal(ctx, W, H, p * 1.4); return; }
     full(ctx, img, W, H); faixas(ctx, img, W, H, p * 1.6, amt * 1.3, 12); tela(ctx, W, H, p * 1.4, amt);

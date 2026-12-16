@@ -7,8 +7,8 @@ import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhas
 import * as conta from './conta.js?v=25b';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=29';
-import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=4';
-import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=36';
+import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=5';
+import { TRANSITIONS, TR_CATS, trById, drawTransition, drawFilmBurn, sampleFrames } from './transicoes.js?v=37';
 const seedOf = (id) => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 100000; };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -200,7 +200,7 @@ function ac() {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     clickBuf = makeClick();
     // som do film burn: "red whoosh gladiator 04" por martian (freesound.org, CC0)
-    [S.fx.flashSnd, S.fx.burnSnd].filter(Boolean).forEach((f) => sfxBuffer(f).catch(() => {}));
+    [S.fx.flashSnd, S.fx.burnSnd, ...S.layers.map(motionSom)].filter(Boolean).forEach((f) => sfxBuffer(f).catch(() => {}));
     fetch('sfx/filmburn.mp3').then((r) => r.arrayBuffer()).then((ab) => new Promise((res, rej) => actx.decodeAudioData(ab, res, rej))).then((b) => (burnBuf = b)).catch((e) => console.warn('som do film burn', e));
   }
   return actx;
@@ -340,6 +340,8 @@ function envelope(param, pts, fromT, now) {
 // áudio esticado além do arquivo (antes do começo ou depois do fim): a música dá a volta e repete
 const wrap = (t, d) => ((t % d) + d) % d;
 const loops = (a) => { const d = buffers.get(a.bufferId)?.buffer.duration; return !!d && (a.in < -0.001 || a.out > d + 0.001); };
+// som de um motion: o escolhido no bloco ('' = sem som) ou o padrão do efeito
+const motionSom = (L) => (L.kind === 'motion' ? L.som ?? motionById(L.m?.tipo)?.som ?? '' : '');
 function scheduleAudio(fromT, dest, ctx = ac()) {
   const now = ctx.currentTime + (ctx === actx ? 0.06 : 0), T = total(), L = layout(), nodes = [];
   const master = ctx.createGain(); master.connect(dest);
@@ -393,6 +395,14 @@ function scheduleAudio(fromT, dest, ctx = ac()) {
     const s0 = Math.max(ly.start, fromT), e0 = Math.min(e, T);
     const lpts = hasKf(ly, 'vol') ? gainPts(ly.start, e0, (x) => kfVal(ly, 'vol', lsrc(ly, x), ly.volume || 0)) : null;
     add(b.buffer, ly.volume || 0, s0, lsrc(ly, s0), e0 - s0, lpts, lk);
+  }
+  // som dos efeitos (TV sem sinal): acompanha o bloco do motion, repetindo se ele for mais longo que o som
+  for (const ly of S.layers) {
+    const f = motionSom(ly); if (!f) continue;
+    const buf = sfxCache.get(f); if (!buf) { sfxBuffer(f).catch(() => {}); continue; }
+    const e0 = Math.min(ly.start + ly.out - ly.in, T), s0 = Math.max(ly.start, fromT); if (e0 <= s0) continue;
+    const v = ly.somVol ?? 0.6, f0 = Math.min(0.05, (e0 - ly.start) / 2);
+    add(buf, v, s0, s0 - ly.start, e0 - s0, [[ly.start, 0], [ly.start + f0, v], [e0 - f0, v], [e0, 0]], 1, true);
   }
   // trilhas de áudio extraídas
   for (const a of S.audios) {
@@ -3847,6 +3857,7 @@ async function renderMixdown(T, sr) {
   ac(); await actx.resume().catch(() => {});
   // garante que os sons das transições já estão carregados
   for (let k = 0; k < 60 && cuts().some((c) => soundKey(c.clip) && !soundFor(c.clip)); k++) await new Promise((r) => setTimeout(r, 50));
+  await Promise.all(S.layers.map(motionSom).filter(Boolean).map((f) => sfxBuffer(f).catch(() => {})));
   await Promise.race([ensureTransFrames(), new Promise((r) => setTimeout(r, 15000))]);
   await prepareSpeeds();
   const off = new OfflineAudioContext(2, Math.max(1, Math.ceil(T * sr)), sr);
@@ -5261,6 +5272,7 @@ async function openMotionGallery() {
       el.onclick = () => {
         commit(); const L = novoMotion(el.dataset.mo, S.t, 3, {}, { acc });
         ajustaRegressiva(L, true); S.layers.push(L); S.sel = { type: 'layer', id: L.id }; refresh(); openMotionSheet(L.id);
+        const f = motionSom(L); if (f) sfxBuffer(f).then((buf) => playRange(buf, 0, Math.min(buf.duration, L.out - L.in), -4)).catch(() => toast('Não consegui carregar o som'));
       };
     });
   });
@@ -5273,7 +5285,15 @@ function openMotionSheet(id) {
   const T = kfTarget({ type: 'layer', id });
   if (def.tela) return openSheet('motion', 'Motion · ' + def.nome, `
     <p class="note">${esc(def.desc)}. Vale para a tela toda no trecho do bloco: puxe as bordas na linha do tempo para mudar a duração.</p>
+    <div class="sec">Som</div>
+    <div class="chips">${[['tv-sem-sinal.mp3', 'TV sem sinal'], ['', 'Sem som']].map(([k, n]) => `<button class="chip ${motionSom(L) === k ? 'on' : ''}" data-msom="${k}">${n}</button>`).join('')}</div>
+    ${rangeRow('mvol', 'Volume', 0, 100, 5, Math.round((L.somVol ?? 0.6) * 100), pctf, 60)}
     <button class="btn danger" id="mo-del">${inlineIc('trash')} Apagar motion</button>`, (b) => {
+    bindRanges(b, { mvol: { set: (v) => (L.somVol = v / 100), fmt: pctf } });
+    b.querySelectorAll('[data-msom]').forEach((el) => el.onclick = () => {
+      commit(); L.som = el.dataset.msom; b.querySelectorAll('[data-msom]').forEach((x) => x.classList.toggle('on', x === el)); refresh();
+      stopSfxPrev(); if (L.som) sfxBuffer(L.som).then((buf) => playRange(buf, 0, buf.duration, -4)).catch(() => {});
+    });
     $('#mo-del', b).onclick = () => { commit(); S.layers = S.layers.filter((x) => x !== L); S.sel = null; closeSheet(); refresh(); };
   });
   openSheet('motion', 'Motion · ' + def.nome, `
