@@ -259,21 +259,28 @@ Deno.serve(async (req) => {
 
   const client = new Anthropic({ apiKey: chave });
   let msg;
+  const base: any = {
+    model: MODELO,
+    max_tokens: 32000,
+    output_config: { effort: "medium", format: { type: "json_schema", schema: RECEITA } },
+    system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
+    messages: [{ role: "user", content: conteudo }],
+  };
+  const chamar = (extra: any) => client.beta.messages.stream({ ...base, ...extra } as any).finalMessage();
   try {
-    const stream = client.beta.messages.stream({
-      model: MODELO,
-      max_tokens: 32000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "medium", format: { type: "json_schema", schema: RECEITA } },
-      system: [{ type: "text", text: SISTEMA, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: conteudo }],
-    } as any);
-    msg = await stream.finalMessage();
+    try {
+      // 1ª tentativa: com troca automática de modelo quando o principal recusa
+      msg = await chamar({ betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+    } catch (e) {
+      // 400 aqui costuma ser o recurso de fallback (beta) que mudou: tenta de novo sem ele
+      if (e instanceof Anthropic.BadRequestError) { console.error("editar-ia 400 com fallback:", e.message); msg = await chamar({}); }
+      else throw e;
+    }
   } catch (e) {
+    console.error("editar-ia erro:", (e as any)?.status, (e as any)?.message);
     if (e instanceof Anthropic.AuthenticationError) return json(503, { codigo: "ia_em_configuracao", mensagem: "IA em configuração (chave da Anthropic recusada)." });
     if (e instanceof Anthropic.RateLimitError) return json(429, { codigo: "ocupada", mensagem: "A IA está ocupada. Tente em 1 minuto." });
-    if (e instanceof Anthropic.APIError) return json(502, { codigo: "ia_erro", mensagem: "A IA falhou (" + e.status + "). Nenhum crédito foi gasto." });
+    if (e instanceof Anthropic.APIError) return json(502, { codigo: "ia_erro", mensagem: "A IA falhou (" + e.status + "): " + String(e.message).slice(0, 300) + " Nenhum crédito foi gasto." });
     return json(502, { codigo: "ia_erro", mensagem: "A IA não respondeu. Nenhum crédito foi gasto." });
   }
   // ---------- quantos tokens este vídeo usou (grava sempre que a IA respondeu) ----------
