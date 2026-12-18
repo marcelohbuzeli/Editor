@@ -4228,7 +4228,16 @@ function openExport() {
   if (!S.clips.length) return toast('Adicione um vídeo primeiro');
   if (E.playing) pause();
   const res = prefs.res || '1080';
+  const ar = S.aspect || 9 / 16, arOn = (v) => Math.abs(ar - v) < 0.01;
+  const orig = [...media.values()].find((m) => !m.isImg);
   openSheet('export', 'Exportar', `
+    <p class="note" style="margin:0 0 6px">Proporção do vídeo</p>
+    <div class="chips" id="exp-ar">
+      <button class="chip ${arOn(9 / 16) ? 'on' : ''}" data-ar="${9 / 16}">Vertical 1080×1920</button>
+      <button class="chip ${arOn(16 / 9) ? 'on' : ''}" data-ar="${16 / 9}">Horizontal 1920×1080</button>
+      ${orig ? `<button class="chip ${!arOn(9 / 16) && !arOn(16 / 9) ? 'on' : ''}" data-ar="${orig.w / orig.h}">Original</button>` : ''}
+    </div>
+    <p class="note" style="margin:14px 0 6px">Qualidade</p>
     <div class="chips">
       <button class="chip ${res === '1080' ? 'on' : ''}" data-res="1080">Full HD (1080p)</button>
       <button class="chip ${res === '4k' ? 'on' : ''}" data-res="4k">4K</button>
@@ -4242,6 +4251,11 @@ function openExport() {
     <div id="exp-run" style="display:none"><div class="progress"><div id="exp-bar"></div></div><p class="note" id="exp-st"></p></div>
     <button class="btn primary" id="exp-btn">Exportar vídeo</button>
   `, (b) => {
+    b.querySelectorAll('[data-ar]').forEach((el) => el.onclick = () => {
+      if (E.exporting) return;
+      commit(); S.aspect = parseFloat(el.dataset.ar); sizePreview(); draw();
+      b.querySelectorAll('[data-ar]').forEach((x) => x.classList.toggle('on', x === el)); expUI();
+    });
     b.querySelectorAll('[data-res]').forEach((el) => el.onclick = () => {
       if (E.exporting) return;
       prefs.res = el.dataset.res; savePrefs(); b.querySelectorAll('[data-res]').forEach((x) => x.classList.toggle('on', x === el)); expUI();
