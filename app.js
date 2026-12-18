@@ -42,6 +42,8 @@ const ICONS = {
   right: '<path d="m9 18 6-6-6-6"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  ratio: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M17 10v4"/>',
+  frame: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2.5"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   target: '<path d="M12 3v18M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
   trimL: '<path d="M7 4v16M11 12h10M15 8l-4 4 4 4"/>',
@@ -972,7 +974,7 @@ function renderToolbar() {
       ['scissors', 'Dividir', splitAtPlayhead], ['trash', 'Apagar', () => deleteClip(sel.id), 'danger'],
       ['fade', 'Fade', () => openClipFade(sel.id)], ['zoomIn', 'Zoom', () => openZoomSheet(sel.id)], ['gauge', 'Velocidade', () => openSpeedSheet(sel.id)],
       ['layers', 'Virar camada', () => clipToLayer(sel.id)],
-      ['zap', 'Transições', () => openTransitionFor(sel.id)], ['contrast', 'Ajustes', () => openColor('clip', sel.id)], ['volume', 'Som', openAudioHub],
+      ['frame', 'Enquadrar', () => openFrameSheet(sel.id)], ['ratio', 'Proporção', openRatioSheet], ['zap', 'Transições', () => openTransitionFor(sel.id)], ['contrast', 'Ajustes', () => openColor('clip', sel.id)], ['volume', 'Som', openAudioHub],
       ['x', 'Fechar', () => select(null)],
     ];
   } else if (sel?.type === 'clipaudio') {
@@ -1010,6 +1012,7 @@ function renderToolbar() {
       ['plus', 'Novo', () => $('#file-video').click()], ...(S.clips.length ? [['scissors', 'Dividir', splitAtPlayhead]] : []), ['music', 'Áudio', openAudioHub],
       ['type', 'Texto', () => openCaptions('livre')], ['sparkle', 'Motions', openMotionGallery], ['layers', 'Camada', () => $('#file-layer').click()],
       ['contrast', 'Ajustes', addAdjustLayer],
+      ...(S.clips.length ? [['ratio', 'Proporção', openRatioSheet], ['frame', 'Enquadrar', () => openFrameSheet()]] : []),
     ];
   }
   $('#btn-kf').classList.toggle('ready', !!kfTarget());
@@ -2564,6 +2567,48 @@ function layerLanes() {
     lanes[li] = L.start + lspan(L); res.set(L.id, li);
   }
   return { map: res, count: lanes.length };
+}
+
+// ---------- Proporção do vídeo e enquadramento (sem keyframes) ----------
+function openRatioSheet() {
+  if (!S.clips.length) return toast('Adicione um vídeo primeiro');
+  const orig = [...media.values()].find((m) => !m.isImg);
+  const opts = [['Vertical 1080×1920', 9 / 16], ['Horizontal 1920×1080', 16 / 9], ...(orig ? [['Original', orig.w / orig.h]] : [])];
+  const cur = S.aspect || 9 / 16, on = (v) => Math.abs(cur - v) < 0.01;
+  let marked = false;
+  openSheet('ratio', 'Proporção do vídeo', `<div class="chips" id="ar-chips">${opts.map(([t, v]) => {
+    const m = !marked && on(v); if (m) marked = true; return `<button class="chip ${m ? 'on' : ''}" data-ar="${v}">${t}</button>`; }).join('')}</div>
+    <p class="note">Vale para a prévia e para a exportação. O vídeo é encaixado sem cortar; use <b>Enquadrar</b> para preencher o quadro.</p>`,
+  (b) => b.querySelectorAll('[data-ar]').forEach((el) => el.onclick = () => {
+    commit(); S.aspect = parseFloat(el.dataset.ar); sizePreview(); draw(); saveSoon();
+    b.querySelectorAll('[data-ar]').forEach((x) => x.classList.toggle('on', x === el));
+  }));
+}
+function openFrameSheet(id) {
+  const c = (id && S.clips.find((x) => x.id === id)) || clipAt(S.t).clip; if (!c) return toast('Adicione um vídeo primeiro');
+  const get = () => ({ sc: Math.round((c.sc ?? 1) * 100), rot: Math.round(c.rot ?? 0), tx: Math.round((c.tx ?? 0.5) * 100), ty: Math.round((c.ty ?? 0.5) * 100) });
+  const v = get(), pct = (x) => x + '%', deg = (x) => x + '°';
+  const kf = ['scale', 'rot', 'x', 'y'].some((p) => hasKf(c, p));
+  openSheet('frame', 'Enquadrar', `
+    ${rangeRow('fsc', 'Escala', 10, 300, 1, v.sc, pct, 100)}
+    ${rangeRow('frot', 'Rotação', -180, 180, 1, v.rot, deg, 0)}
+    ${rangeRow('ftx', 'Horizontal', 0, 100, 1, v.tx, pct, 50)}
+    ${rangeRow('fty', 'Vertical', 0, 100, 1, v.ty, pct, 50)}
+    <div class="chips"><button class="chip" id="f-rot">Girar 90°</button><button class="chip" id="f-fill">Preencher quadro</button><button class="chip" id="f-reset">Redefinir</button><button class="chip" id="f-all">Aplicar a todos</button></div>
+    ${kf ? '<p class="note">Este clipe tem keyframes de posição/escala/rotação, que continuam valendo por cima destes ajustes.</p>' : ''}
+    <p class="note">Toque duas vezes num controle para voltar ao padrão.</p>`,
+  (b) => {
+    const set = (k, f) => ({ set: (x) => (c[k] = f(x)), fmt: k === 'rot' ? deg : pct, after: () => { renderTimeline(); saveSoon(); } });
+    bindRanges(b, { fsc: set('sc', (x) => x / 100), frot: set('rot', (x) => x), ftx: set('tx', (x) => x / 100), fty: set('ty', (x) => x / 100) });
+    const sync = () => { const g = get(); [['fsc', g.sc], ['frot', g.rot], ['ftx', g.tx], ['fty', g.ty]].forEach(([k, n]) => { b.querySelector(`[data-k="${k}"]`).value = n; b.querySelector(`[data-v="${k}"]`).textContent = k === 'frot' ? deg(n) : pct(n); }); draw(); saveSoon(); };
+    $('#f-rot', b).onclick = () => { commit(); let r = (c.rot ?? 0) + 90; if (r > 180) r -= 360; c.rot = r; sync(); };
+    $('#f-fill', b).onclick = () => {
+      commit(); const m = media.get(c.mediaId), a = S.aspect || 9 / 16, q = Math.abs(((c.rot ?? 0) % 180)) === 90;
+      const ar = m ? (q ? m.h / m.w : m.w / m.h) : a; c.sc = Math.max(1, ar / a, a / ar); sync();
+    };
+    $('#f-reset', b).onclick = () => { commit(); c.sc = 1; c.rot = 0; c.tx = 0.5; c.ty = 0.5; sync(); };
+    $('#f-all', b).onclick = () => { commit(); S.clips.forEach((x) => { x.sc = c.sc; x.rot = c.rot; x.tx = c.tx; x.ty = c.ty; }); sync(); toast('Aplicado a todos os clipes'); };
+  });
 }
 function openLayerSheet(id) {
   const L = S.layers.find((x) => x.id === id); if (!L) return;
