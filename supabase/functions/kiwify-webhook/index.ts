@@ -48,11 +48,13 @@ type Pedido = Record<string, any>;
 function classificar(p: Pedido): "liberar" | "bloquear" | "ignorar" {
   const ev = String(p.webhook_event_type ?? "").toLowerCase();
   const st = String(p.order_status ?? "").toLowerCase();
-  if (["order_refunded", "chargeback", "subscription_canceled"].includes(ev)) return "bloquear";
+  if (["order_refunded", "chargeback"].includes(ev)) return "bloquear";
   if (["refunded", "chargedback", "chargeback"].includes(st)) return "bloquear";
   // compra aprovada (inclui cupom de 100%: chega como pedido pago de valor zero) e renovação
   if (["order_approved", "subscription_renewed"].includes(ev)) return "liberar";
-  if (st === "paid" || st === "approved") return "liberar";
+  // cancelar a assinatura só desliga a renovação: o período pago continua até vence_em. Outros eventos de um pedido
+  // já pago (ex.: subscription_late) também não mexem no acesso; o status só decide quando o evento não vem.
+  if (!ev && (st === "paid" || st === "approved")) return "liberar";
   return "ignorar";
 }
 // Plano e créditos pelo NOME do plano/produto na Kiwify (o segredo KIWIFY_PLANOS, se tiver o nome exato, manda).
@@ -78,7 +80,7 @@ function planoDo(p: Pedido): Plano {
 }
 
 async function acharUsuario(email: string) {
-  const { data } = await admin.from("perfis").select("id, creditos, vence_em, status, kiwify").ilike("email", email).limit(1);
+  const { data } = await admin.from("perfis").select("id, creditos, vence_em, status, kiwify").eq("email", email).limit(1);
   return data?.[0] ?? null;
 }
 
@@ -106,7 +108,8 @@ Deno.serve(async (req) => {
   if (!email || !email.includes("@")) return json(400, { erro: "pedido sem e-mail do cliente" });
   const acao = classificar(p);
   const evento = String(p.webhook_event_type ?? p.order_status ?? "desconhecido");
-  const chave = `${p.order_id ?? p.subscription_id ?? "sem-id"}:${evento}`;
+  // order_approved e subscription_renewed do mesmo pedido contam uma vez só
+  const chave = `${p.order_id ?? p.subscription_id ?? "sem-id"}:${acao === "liberar" ? "liberar" : evento}`;
 
   // não processa o mesmo evento duas vezes (a Kiwify reenvia quando não recebe 200)
   const { error: dup } = await admin.from("kiwify_eventos").insert({ chave, email, evento, corpo: obj });
