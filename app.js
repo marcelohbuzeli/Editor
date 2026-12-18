@@ -2824,6 +2824,9 @@ function clipOps(el, r, h) {
       }
       else { reorderMove(st, el, c, st.x0 + dt * pps); return; }
       el.style.width = Math.max(3, clipLen(c) * pps - 2) + 'px';
+      // tempo do take e duração total acompanham a alça em tempo real
+      const dl = el.querySelector('.dur'); if (dl) dl.textContent = `${clipLen(c).toFixed(1)}s${spd(c) !== 1 ? ` · ${fmtSpd(spd(c))}` : ''}`;
+      updTime();
     },
     end: (st) => {
       if (st.mode === 'l') {
