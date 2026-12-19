@@ -53,6 +53,23 @@ async function assinaturaValida(url: URL, corpo: string, obj: unknown) {
   return false;
 }
 
+// Compra simulada, para o Marcelo ver o caminho do cliente: vale só com o login dele no Dashplasso (com as 2 etapas,
+// se ligadas) e só para variações do próprio e-mail (nome+algo@...). Nunca libera nem mostra a conta de outra pessoa.
+const DASH = "https://icarqnbtxrntogfsyavv.supabase.co", DASH_KEY = "sb_publishable_wQqGdpHuTtThE28o73IlNQ_qzV8WkYR";   // pública
+const DONO = "5b109b08-c1de-414c-a373-928bb9bde3c0";
+async function compraDeTeste(tok: string | null, email: string) {
+  if (!tok) return false;
+  const r = await fetch(`${DASH}/auth/v1/user`, { headers: { apikey: DASH_KEY, Authorization: "Bearer " + tok } });
+  const u = r.ok ? await r.json() : null;
+  if (u?.id !== DONO) return false;
+  if ((u.factors ?? []).some((f: any) => f.status === "verified")) {
+    let aal = ""; try { aal = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal; } catch { /* sem aal */ }
+    if (aal !== "aal2") return false;
+  }
+  const [a, d] = String(u.email ?? "").toLowerCase().split("@"), [b, e] = email.split("@");
+  return !!a && !!d && d === e && b.startsWith(a + "+") && /^[a-z0-9]{1,30}$/.test(b.slice(a.length + 1));
+}
+
 type Pedido = Record<string, any>;
 function classificar(p: Pedido): "liberar" | "bloquear" | "ignorar" {
   const ev = String(p.webhook_event_type ?? "").toLowerCase();
@@ -163,8 +180,8 @@ async function acharUsuario(email: string) {
 }
 
 // Conta nova. Com o Resend, o link da senha vai no nosso e-mail; sem ele, o Supabase manda o convite padrão.
-async function criarConta(email: string, nome: string, url: string): Promise<{ id: string; linkSenha?: string; convite: string }> {
-  if (RESEND) {
+async function criarConta(email: string, nome: string, url: string, teste = false): Promise<{ id: string; linkSenha?: string; convite: string }> {
+  if (RESEND || teste) {
     const g = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: url, data: { nome } } });
     if (!g.error && g.data?.user && g.data.properties?.hashed_token) return { id: g.data.user.id, linkSenha: linkDaSenha(url, g.data.properties.hashed_token, "invite", email), convite: "link" };
   }
@@ -185,10 +202,11 @@ Deno.serve(async (req) => {
   const corpo = await req.text();
   let obj: any;
   try { obj = JSON.parse(corpo); } catch { return json(400, { erro: "JSON inválido" }); }
-  if (!(await assinaturaValida(url, corpo, obj))) return json(401, { erro: "assinatura inválida" });
-
+  if (!obj || typeof obj !== "object") return json(400, { erro: "JSON inválido" });
   const p: Pedido = obj.order ?? obj;
   const email = String(p.Customer?.email ?? p.customer?.email ?? "").trim().toLowerCase();
+  const teste = await compraDeTeste(req.headers.get("x-dash-token"), email);
+  if (!teste && !(await assinaturaValida(url, corpo, obj))) return json(401, { erro: "assinatura inválida" });
   if (!email || !email.includes("@")) return json(400, { erro: "pedido sem e-mail do cliente" });
   const acao = classificar(p);
   const evento = String(p.webhook_event_type ?? p.order_status ?? "desconhecido");
@@ -216,7 +234,7 @@ Deno.serve(async (req) => {
       if (!produto || renovacao) return renovacao ? "renovação: sem e-mail" : "produto desconhecido: sem e-mail";
       const r = await enviar(email, montarEmail({ nome, email, produto, linkSenha, appEditor: APP_URL, appRevelar: REVELAR_URL, painel: PAINEL_URL, creditos: planoDo(p).creditos }), "compra:" + chave);
       // plano B: se o nosso e-mail falhou, o Supabase manda o de criar senha, para o cliente não ficar sem acesso
-      if (r !== "enviado" && linkSenha) await admin.auth.resetPasswordForEmail(email, { redirectTo: casa(produto) }).catch(() => {});
+      if (r !== "enviado" && linkSenha && !teste) await admin.auth.resetPasswordForEmail(email, { redirectTo: casa(produto) }).catch(() => {});
       if (r !== "enviado") console.error("e-mail da compra não saiu", chave, produto, r);
       await admin.from("kiwify_eventos").update({ corpo: { ...obj, _email: r } }).eq("chave", chave);
       return r;
@@ -254,7 +272,7 @@ Deno.serve(async (req) => {
     const pl = planoDo(p);
     let convite: string | null = null, linkSenha: string | undefined;
     if (!u) {
-      const c = await criarConta(email, nome, casa(produto));
+      const c = await criarConta(email, nome, casa(produto), teste);
       convite = c.convite; linkSenha = c.linkSenha;
       // o gatilho do banco cria o perfil; garante caso ainda não exista
       await admin.from("perfis").upsert({ id: c.id, email, nome }, { onConflict: "id", ignoreDuplicates: true });
@@ -262,7 +280,7 @@ Deno.serve(async (req) => {
       // só quem compra o Editor ou o time abre o Meu Editor
       if (ehAcesso(produto) || pl.avulso) { const r = await admin.from("perfis").update({ sem_editor: true }).eq("id", c.id); if (r.error) throw r.error; }
       u = { id: c.id, creditos: 0, creditos_mes: 0, vence_em: null, status: "ativo", plano: null, mensal: 0, kiwify: {} };
-    } else if (RESEND) {
+    } else if (RESEND || teste) {
       // a conta existe, mas a pessoa nunca entrou (ex.: perdeu o primeiro e-mail): manda um link novo para criar a senha
       const a = await admin.auth.admin.getUserById(u.id);
       if (a.data?.user && !a.data.user.last_sign_in_at) {
@@ -280,7 +298,7 @@ Deno.serve(async (req) => {
       const { error } = await admin.from("acessos").upsert({ user_id: u.id, produto, status: "ativo", order_id: String(p.order_id ?? ""), vence_em: vence.toISOString(), mensal: cota, creditos_mes: cota, recarga_em: cota ? prox.toISOString() : null }, { onConflict: "user_id,produto" });
       if (error) throw error;
       const envio = await avisar(linkSenha);
-      return json(200, { ok: true, acao, usuario: u.id, produto, email: envio, convite });
+      return json(200, { ok: true, acao, usuario: u.id, produto, email: envio, convite, ...(teste ? { link: linkSenha } : {}) });
     }
     let mud: Record<string, unknown>;
     if (pl.avulso) mud = { status: "ativo", creditos: (u.creditos ?? 0) + (pl.creditos ?? 0) };
@@ -297,7 +315,7 @@ Deno.serve(async (req) => {
     if (error) throw error;
     // sem o Resend, o convite padrão do Supabase já saiu em criarConta
     const envio = await avisar(linkSenha);
-    return json(200, { ok: true, acao, usuario: u.id, email: envio, plano: pl.plano, mensal: pl.mensal, creditos_avulsos: pl.creditos ?? 0, convite });
+    return json(200, { ok: true, acao, usuario: u.id, email: envio, plano: pl.plano, mensal: pl.mensal, creditos_avulsos: pl.creditos ?? 0, convite, ...(teste ? { link: linkSenha } : {}) });
   } catch (e) {
     // libera o reenvio da Kiwify se deu erro no meio
     await admin.from("kiwify_eventos").delete().eq("chave", chave);
