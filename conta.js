@@ -66,7 +66,7 @@ export async function sbReq(path, opt = {}) {
 export async function perfil(forcar = false) {
   if (perfilCache && !forcar) return perfilCache;
   const ses = await sessao(); if (!ses) return null;
-  const r = await sbReq(`/rest/v1/perfis?id=eq.${ses.user.id}&select=id,email,nome,plano,creditos,creditos_mes,mensal,recarga_em,status,kit`);
+  const r = await sbReq(`/rest/v1/perfis?id=eq.${ses.user.id}&select=id,email,nome,plano,creditos,creditos_mes,mensal,recarga_em,vence_em,status,kit`);
   perfilCache = (await r.json())[0] || null; return perfilCache;
 }
 export async function salvarKit(kit) {
@@ -189,8 +189,8 @@ function telaLogin() {
 }
 function ligarAbas(h) { h.querySelectorAll('.abas [data-e]').forEach((b) => b.onclick = () => { const em = h.querySelector('#em'); if (em) emailAtual = em.value.trim(); etapa = b.dataset.e; telaLogin(); }); }
 
-function telaBloqueado(p) {
-  tela(`<h2>Acesso bloqueado</h2><p class="sub">A conta <b>${esc(p?.email || '')}</b> está sem acesso ativo${p ? '' : ' (perfil não encontrado)'}. Isso acontece após reembolso, chargeback ou cancelamento da assinatura.</p>
+function telaBloqueado(p, venceu) {
+  tela(`<h2>${venceu ? 'Seu plano terminou' : 'Acesso bloqueado'}</h2><p class="sub">${venceu ? `O período pago da conta <b>${esc(p.email)}</b> terminou. Seus projetos continuam guardados: é só renovar para voltar a usar.` : `A conta <b>${esc(p?.email || '')}</b> está sem acesso ativo${p ? '' : ' (perfil não encontrado)'}. Isso acontece após reembolso ou chargeback.`}</p>
     <p class="sub">Se acha que é um engano, responda o e-mail da compra.</p>
     <button class="b" id="tenta">Tentar de novo</button><button class="b2" id="sai">Sair desta conta</button>`, (h) => {
     h.querySelector('#tenta').onclick = (ev) => ocupado(ev.currentTarget, entrar);
@@ -201,6 +201,7 @@ function telaBloqueado(p) {
 async function entrar() {
   const p = await perfil(true).catch(() => null);
   if (!p || p.status !== 'ativo') return telaBloqueado(p);
+  if (p.vence_em && new Date(p.vence_em) < new Date()) return telaBloqueado(p, true);
   if (host) host.hidden = true;
   resolver?.(p); resolver = null;
 }
@@ -208,6 +209,18 @@ export function mostrarLogin() { if (host && !host.hidden) return; etapa = 'senh
 
 // Volta de um link do e-mail (#access_token=…&type=magiclink|recovery|invite) ou erro (#error=…)
 async function lerRetornoDoEmail() {
+  // link do e-mail da compra (#acesso=<código>&tipo=invite&email=…): o código só é gasto aqui, quando a pessoa abre a página
+  if (location.hash.startsWith('#acesso=')) {
+    const q = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname + location.search);
+    const email = q.get('email') || '', tipo = q.get('tipo') === 'recovery' ? 'recovery' : 'invite';
+    try { guardar(await auth('/verify', { type: tipo, token_hash: q.get('acesso') })); perfilCache = null; return { tipo }; }
+    catch (e) {
+      const ses = await sessao().catch(() => null);
+      if (ses && (ses.user?.email || '').toLowerCase() === email.toLowerCase()) return null;   // já entrou antes neste aparelho: segue normal
+      return { vencido: true, email };
+    }
+  }
   if (!location.hash.includes('access_token') && !location.hash.includes('error')) return null;
   const q = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, '', location.pathname + location.search);
@@ -224,6 +237,7 @@ export function iniciar() {
     resolver = res;
     let ret = null; try { ret = await lerRetornoDoEmail(); } catch (e) { ret = { erro: e.message }; }
     if (ret?.tipo === 'recovery' || ret?.tipo === 'invite') { try { localStorage.setItem('editor-nova-senha', '1'); } catch {} }
+    if (ret?.vencido) { emailAtual = ret.email; etapa = 'esqueci'; telaLogin(); msg('Este link já foi usado ou passou de 1 hora. Toque em “Enviar e-mail” para receber outro. Se já criou sua senha, é só voltar e entrar.'); return; }
     const ses = await sessao();
     // veio do link de criar/trocar senha (mesmo que a página tenha recarregado no meio): pede a senha nova antes de abrir
     let novaSenha = false; try { novaSenha = localStorage.getItem('editor-nova-senha') === '1'; } catch {}

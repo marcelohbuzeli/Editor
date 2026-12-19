@@ -6,7 +6,7 @@ Projeto: `ebtyzwsujufkdgxkbiho` (São Paulo, plano grátis). Separado do Dashpla
 - `migrations/` — tabelas `perfis`, `projetos`, `kiwify_eventos`, bucket privado `projetos` (uma pasta por usuário),
   RLS por `auth.uid()` e acesso só com perfil `ativo`, RPC `gastar_creditos(qtd)` atômica.
 - `functions/kiwify-webhook` — compra aprovada (inclui cupom 100%) cria/convida o usuário e soma créditos;
-  reembolso, chargeback e cancelamento bloqueiam. Valida `?signature=` (HMAC-SHA1 com o token) ou `?token=`.
+  reembolso e chargeback bloqueiam (a não ser que haja outra compra válida); cancelamento só desliga a renovação. Valida `?signature=` (HMAC-SHA1 com o token) ou `?token=`.
 - `functions/editar-ia` — recebe a transcrição + formulário + kit e devolve a receita (Claude Opus 5.5, JSON Schema,
   prompt de sistema em cache). Debita créditos só quando a receita volta. Sem `ANTHROPIC_API_KEY` responde
   `ia_em_configuracao`.
@@ -20,6 +20,9 @@ Projeto: `ebtyzwsujufkdgxkbiho` (São Paulo, plano grátis). Separado do Dashpla
 ## Segredos (Edge Functions)
 | nome | valor |
 |---|---|
+| `RESEND_API_KEY` | chave do Resend (só envio): manda o e-mail de cada produto após a compra (`functions/kiwify-webhook/emails.ts`). Sem ela, só o convite padrão do Meu Editor sai |
+| `WHATSAPP` | opcional: número com 55, só dígitos; põe o botão de briefing no e-mail |
+| `REVELAR_URL` | opcional: endereço do Revelar |
 | `KIWIFY_TOKEN` | token do webhook na Kiwify (hoje há um temporário; troque pelo da Kiwify) |
 | `KIWIFY_PLANOS` | opcional e de preferência VAZIO: os créditos saem do nome do plano (tabela abaixo). Só use para um nome que fuja da regra |
 | `APP_URL` | `https://marcelohbuzeli.github.io/Editor/` |

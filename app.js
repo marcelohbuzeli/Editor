@@ -4,7 +4,7 @@
 
 import { TEMPLATES, LAYOUTS, tplById, layoutById, parseMarked, stripMarks, drawCapTpl, drawLayout, drawLayoutFx, countUnits, drawPreview, loadTemplateFonts } from './estilos.js?v=45';
 import { ANIM_GROUPS, presetsOf, presetByName, animLabel, SPLIT_LABEL, layerPhase, hasAnim, splitSlices, sliceState, applyState, makePlan, emphasisTime } from './animacoes.js?v=26';
-import * as conta from './conta.js?v=25b';
+import * as conta from './conta.js?v=26';
 import { criarAgente } from './agente.js?v=39';
 import * as RT from './textorico.js?v=29';
 import { MOTIONS, ICONES, motionById, drawMotion, previewMotion, tempoSeg } from './motions.js?v=6';
