@@ -1,7 +1,8 @@
 // Webhook da Kiwify → libera ou bloqueia o acesso ao Meu Editor.
 // URL para colar na Kiwify: https://<projeto>.supabase.co/functions/v1/kiwify-webhook
 // Segredos: KIWIFY_TOKEN (token do webhook na Kiwify), APP_URL (endereço do app), KIWIFY_PLANOS (opcional, JSON),
-//   RESEND_API_KEY (envia o e-mail de cada produto), REVELAR_URL, WHATSAPP (só números, com 55), REMETENTE.
+//   RESEND_API_KEY (envia o e-mail de cada produto), REVELAR_URL, PAINEL_URL, REMETENTE.
+// Uma conta só para tudo: Editor e time ficam em perfis; Social Media, Farol, Radar e Revelar avulsos, em acessos.
 // Cada compra aprovada gera UM e-mail com tudo o que o cliente precisa (ver emails.ts).
 //
 // A Kiwify assina cada envio: ?signature=<HMAC-SHA1 do corpo, com o token>. Também aceitamos ?token=<token>
@@ -12,7 +13,8 @@ import { montarEmail, type Produto } from "./emails.ts";
 const TOKEN = Deno.env.get("KIWIFY_TOKEN") ?? "";
 const APP_URL = Deno.env.get("APP_URL") ?? "https://marcelohbuzeli.github.io/Editor/";
 const REVELAR_URL = Deno.env.get("REVELAR_URL") ?? "https://marcelohbuzeli.github.io/Revelar/";
-const WHATSAPP = (Deno.env.get("WHATSAPP") ?? "").replace(/\D/g, "");
+const PAINEL_URL = Deno.env.get("PAINEL_URL") ?? "https://marcelohbuzeli.com.br/painel/";
+const CREDITOS_SOCIAL = 25;   // por mês, no Social Media avulso (1 conteúdo = 1 crédito)
 const RESEND = Deno.env.get("RESEND_API_KEY") ?? "";
 const REMETENTE = Deno.env.get("REMETENTE") ?? "Time de Marketing IA <acesso@marcelohbuzeli.com.br>";
 // Ex.: {"padrao":{"plano":"mensal","creditos":30},"Meu Editor Anual":{"plano":"anual","creditos":400}}
@@ -95,6 +97,9 @@ function produtoDo(p: Pedido): Produto | null {
   for (const k of ["revelar", "farol", "radar"] as const) if (t.includes(k)) return k;
   return t.includes("social media") ? "social" : null;
 }
+// Onde a pessoa cria a senha e entra: o aplicativo do que ela comprou; o resto é no painel.
+const casa = (x: Produto | null) => x === "editor" ? APP_URL : x === "revelar" ? REVELAR_URL : PAINEL_URL;
+const ehAcesso = (x: Produto | null): x is "social" | "farol" | "radar" | "revelar" => !!x && ["social", "farol", "radar", "revelar"].includes(x);
 
 async function enviar(para: string, e: { assunto: string; html: string; texto: string }, chave: string): Promise<string> {
   if (!RESEND) return "sem RESEND_API_KEY";
@@ -138,18 +143,32 @@ function outraCompraValida(evs: Evento[], orderId: string) {
   return melhor;
 }
 
+function outraDoProduto(evs: Evento[], orderId: string, produto: Produto) {
+  const ped = (e: Evento): Pedido => e.corpo?.order ?? e.corpo ?? {};
+  const desfeitos = new Set(evs.filter((e) => classificar(ped(e)) === "bloquear").map((e) => String(ped(e).order_id)));
+  desfeitos.add(orderId);
+  let melhor: { order_id: string; vence: Date } | null = null;
+  for (const e of evs) {
+    const x = ped(e);
+    if (classificar(x) !== "liberar" || produtoDo(x) !== produto || desfeitos.has(String(x.order_id))) continue;
+    const vence = new Date(e.recebido_em); vence.setMonth(vence.getMonth() + 12); vence.setDate(vence.getDate() + 3);
+    if (vence > new Date() && (!melhor || vence > melhor.vence)) melhor = { order_id: String(x.order_id), vence };
+  }
+  return melhor;
+}
+
 async function acharUsuario(email: string) {
   const { data } = await admin.from("perfis").select("id, creditos, creditos_mes, vence_em, status, plano, mensal, kiwify").eq("email", email).limit(1);
   return data?.[0] ?? null;
 }
 
 // Conta nova. Com o Resend, o link da senha vai no nosso e-mail; sem ele, o Supabase manda o convite padrão.
-async function criarConta(email: string, nome: string): Promise<{ id: string; linkSenha?: string; convite: string }> {
+async function criarConta(email: string, nome: string, url: string): Promise<{ id: string; linkSenha?: string; convite: string }> {
   if (RESEND) {
-    const g = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: APP_URL, data: { nome } } });
-    if (!g.error && g.data?.user && g.data.properties?.hashed_token) return { id: g.data.user.id, linkSenha: linkDaSenha(g.data.properties.hashed_token, "invite", email), convite: "link" };
+    const g = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: url, data: { nome } } });
+    if (!g.error && g.data?.user && g.data.properties?.hashed_token) return { id: g.data.user.id, linkSenha: linkDaSenha(url, g.data.properties.hashed_token, "invite", email), convite: "link" };
   }
-  const inv = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: APP_URL, data: { nome } });
+  const inv = await admin.auth.admin.inviteUserByEmail(email, { redirectTo: url, data: { nome } });
   if (!inv.error && inv.data?.user) return { id: inv.data.user.id, convite: "enviado" };
   // o convite não saiu: cria a conta mesmo assim; o comprador entra com "Esqueci a senha / primeiro acesso"
   const cr = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { nome } });
@@ -158,7 +177,7 @@ async function criarConta(email: string, nome: string): Promise<{ id: string; li
 }
 // O app confere o código quando a pessoa abre a página (conta.js). Antivírus de e-mail que só visita o link não o gasta.
 // Vai depois do # para o e-mail do cliente não ficar em registros de servidor.
-const linkDaSenha = (hash: string, tipo: string, email: string) => `${APP_URL}#acesso=${encodeURIComponent(hash)}&tipo=${tipo}&email=${encodeURIComponent(email)}`;
+const linkDaSenha = (url: string, hash: string, tipo: string, email: string) => `${url}#acesso=${encodeURIComponent(hash)}&tipo=${tipo}&email=${encodeURIComponent(email)}`;
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json(405, { erro: "use POST" });
@@ -195,22 +214,25 @@ Deno.serve(async (req) => {
     // manda o e-mail do produto e guarda o resultado junto do evento (para conferir depois)
     const avisar = async (linkSenha?: string) => {
       if (!produto || renovacao) return renovacao ? "renovação: sem e-mail" : "produto desconhecido: sem e-mail";
-      const r = await enviar(email, montarEmail({ nome, email, produto, linkSenha, appEditor: APP_URL, appRevelar: REVELAR_URL, whatsapp: WHATSAPP, creditos: planoDo(p).creditos }), "compra:" + chave);
+      const r = await enviar(email, montarEmail({ nome, email, produto, linkSenha, appEditor: APP_URL, appRevelar: REVELAR_URL, painel: PAINEL_URL, creditos: planoDo(p).creditos }), "compra:" + chave);
       // plano B: se o nosso e-mail falhou, o Supabase manda o de criar senha, para o cliente não ficar sem acesso
-      if (r !== "enviado" && linkSenha) await admin.auth.resetPasswordForEmail(email, { redirectTo: APP_URL }).catch(() => {});
+      if (r !== "enviado" && linkSenha) await admin.auth.resetPasswordForEmail(email, { redirectTo: casa(produto) }).catch(() => {});
       if (r !== "enviado") console.error("e-mail da compra não saiu", chave, produto, r);
       await admin.from("kiwify_eventos").update({ corpo: { ...obj, _email: r } }).eq("chave", chave);
       return r;
     };
-    if (planoDo(p).fora) {
-      const envio = acao === "liberar" ? await avisar() : null;
-      return json(200, { ok: true, acao: "sem conta no Meu Editor", produto, email: envio });
-    }
+    if (planoDo(p).fora && !ehAcesso(produto)) return json(200, { ok: true, acao: "produto desconhecido" });
     const resumo = { order_id: p.order_id ?? null, evento, status: p.order_status ?? null, produto: p.Product?.product_name ?? null, em: new Date().toISOString() };
     let u = await acharUsuario(email);
 
     if (acao === "bloquear") {
       if (!u) return json(200, { ok: true, acao, aviso: "usuário não existe" });
+      if (ehAcesso(produto)) {   // só este produto sai; o resto da conta continua
+        const outra = outraDoProduto(evs, String(p.order_id), produto);
+        const { error } = await admin.from("acessos").update(outra ? { status: "ativo", order_id: outra.order_id, vence_em: outra.vence.toISOString() } : { status: "bloqueado", creditos_mes: 0 }).eq("user_id", u.id).eq("produto", produto);
+        if (error) throw error;
+        return json(200, { ok: true, acao: outra ? "mantido por outra compra" : acao, usuario: u.id, produto });
+      }
       const pb = planoDo(p);
       if (pb.avulso) {   // reembolso de pacote de créditos: tira os créditos, não bloqueia a conta
         await admin.from("perfis").update({ creditos: Math.max(0, (u.creditos ?? 0) - (pb.creditos ?? 0)), kiwify: resumo }).eq("id", u.id);
@@ -232,18 +254,33 @@ Deno.serve(async (req) => {
     const pl = planoDo(p);
     let convite: string | null = null, linkSenha: string | undefined;
     if (!u) {
-      const c = await criarConta(email, nome);
+      const c = await criarConta(email, nome, casa(produto));
       convite = c.convite; linkSenha = c.linkSenha;
       // o gatilho do banco cria o perfil; garante caso ainda não exista
       await admin.from("perfis").upsert({ id: c.id, email, nome }, { onConflict: "id", ignoreDuplicates: true });
+      if (nome) await admin.from("perfis").update({ nome: nome.slice(0, 120) }).eq("id", c.id);
+      // só quem compra o Editor ou o time abre o Meu Editor
+      if (ehAcesso(produto) || pl.avulso) { const r = await admin.from("perfis").update({ sem_editor: true }).eq("id", c.id); if (r.error) throw r.error; }
       u = { id: c.id, creditos: 0, creditos_mes: 0, vence_em: null, status: "ativo", plano: null, mensal: 0, kiwify: {} };
     } else if (RESEND) {
       // a conta existe, mas a pessoa nunca entrou (ex.: perdeu o primeiro e-mail): manda um link novo para criar a senha
       const a = await admin.auth.admin.getUserById(u.id);
       if (a.data?.user && !a.data.user.last_sign_in_at) {
-        const g = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: APP_URL } });
-        if (g.data?.properties?.hashed_token) linkSenha = linkDaSenha(g.data.properties.hashed_token, "recovery", email);
+        const g = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: casa(produto) } });
+        if (g.data?.properties?.hashed_token) linkSenha = linkDaSenha(casa(produto), g.data.properties.hashed_token, "recovery", email);
       }
+    }
+    if (ehAcesso(produto)) {
+      const { data: a0, error: e0 } = await admin.from("acessos").select("vence_em, status").eq("user_id", u.id).eq("produto", produto).limit(1);
+      if (e0) throw e0;
+      const at = a0?.[0], base = at?.status === "ativo" && at.vence_em && new Date(at.vence_em) > new Date() ? new Date(at.vence_em) : new Date();
+      const vence = new Date(base); vence.setMonth(vence.getMonth() + 12); if (!at || at.status !== "ativo") vence.setDate(vence.getDate() + 3);
+      const prox = new Date(); prox.setMonth(prox.getMonth() + 1);
+      const cota = produto === "social" ? CREDITOS_SOCIAL : 0;
+      const { error } = await admin.from("acessos").upsert({ user_id: u.id, produto, status: "ativo", order_id: String(p.order_id ?? ""), vence_em: vence.toISOString(), mensal: cota, creditos_mes: cota, recarga_em: cota ? prox.toISOString() : null }, { onConflict: "user_id,produto" });
+      if (error) throw error;
+      const envio = await avisar(linkSenha);
+      return json(200, { ok: true, acao, usuario: u.id, produto, email: envio, convite });
     }
     let mud: Record<string, unknown>;
     if (pl.avulso) mud = { status: "ativo", creditos: (u.creditos ?? 0) + (pl.creditos ?? 0) };
@@ -254,7 +291,7 @@ Deno.serve(async (req) => {
       const base = u.vence_em && new Date(u.vence_em) > new Date() ? new Date(u.vence_em) : new Date();
       const vence = new Date(base); vence.setMonth(vence.getMonth() + pl.meses); vence.setDate(vence.getDate() + 3);  // folga para a cobrança
       const prox = new Date(); prox.setMonth(prox.getMonth() + 1);
-      mud = { status: "ativo", plano: pl.plano, mensal: pl.mensal, creditos_mes: pl.mensal, recarga_em: prox.toISOString(), vence_em: vence.toISOString() };
+      mud = { status: "ativo", sem_editor: false, plano: pl.plano, mensal: pl.mensal, creditos_mes: pl.mensal, recarga_em: prox.toISOString(), vence_em: vence.toISOString() };
     }
     const { error } = await admin.from("perfis").update({ ...mud, kiwify: resumo }).eq("id", u.id);
     if (error) throw error;

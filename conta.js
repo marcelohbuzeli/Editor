@@ -66,7 +66,7 @@ export async function sbReq(path, opt = {}) {
 export async function perfil(forcar = false) {
   if (perfilCache && !forcar) return perfilCache;
   const ses = await sessao(); if (!ses) return null;
-  const r = await sbReq(`/rest/v1/perfis?id=eq.${ses.user.id}&select=id,email,nome,plano,creditos,creditos_mes,mensal,recarga_em,vence_em,status,kit`);
+  const r = await sbReq(`/rest/v1/perfis?id=eq.${ses.user.id}&select=id,email,nome,plano,creditos,creditos_mes,mensal,recarga_em,vence_em,status,sem_editor,kit`);
   perfilCache = (await r.json())[0] || null; return perfilCache;
 }
 export async function salvarKit(kit) {
@@ -198,9 +198,18 @@ function telaBloqueado(p, venceu) {
   });
 }
 
+function telaSemEditor(p) {
+  tela(`<h2>O Meu Editor não está no seu plano</h2><p class="sub">A conta <b>${esc(p.email)}</b> tem outros serviços do time. O que você comprou está no seu painel.</p>
+    <button class="b" id="ir">Abrir o meu painel</button><button class="b2" id="sai">Sair desta conta</button>`, (h) => {
+    h.querySelector('#ir').onclick = () => { location.href = 'https://marcelohbuzeli.com.br/painel/'; };
+    h.querySelector('#sai').onclick = sair;
+  });
+}
+
 async function entrar() {
   const p = await perfil(true).catch(() => null);
   if (!p || p.status !== 'ativo') return telaBloqueado(p);
+  if (p.sem_editor) return telaSemEditor(p);
   if (p.vence_em && new Date(p.vence_em) < new Date()) return telaBloqueado(p, true);
   if (host) host.hidden = true;
   resolver?.(p); resolver = null;
