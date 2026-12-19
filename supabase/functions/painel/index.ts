@@ -1,9 +1,9 @@
 // Painel do cliente: briefing, conteúdos (Social Media), Farol, Radar e suporte.
 // Três portas:
-//   1) cliente logado (Authorization: Bearer <login>)  → estado, briefing, criar, refazer, suporte, erro
+//   1) cliente logado (x-cliente-token: login)  → estado, briefing, criar, refazer, suporte, erro
 //   2) equipe (x-dash-token: login do Marcelo no Dashplasso, conferido lá) → fila do Farol, base do Radar, chamados
 //   3) GET ?aviso=<id do chamado> → usado pela função "notificar" do Dashplasso para mandar o push, uma vez só
-// "Verify JWT" fica DESLIGADO: a própria função confere cada porta.
+// "Verify JWT" fica ligado: chega com a chave pública em "apikey" e a própria função confere cada porta.
 // O briefing é texto de terceiros: só vai para a IA sem ferramentas, aqui no servidor. O computador do Marcelo
 // recebe apenas o nicho e os termos de busca já limpos.
 import Anthropic from "npm:@anthropic-ai/sdk@0.71.0";
@@ -20,7 +20,7 @@ const DONO = "5b109b08-c1de-414c-a373-928bb9bde3c0";                  // usuári
 const FORMATOS = ["Reels", "Carrossel", "Story", "Post estático"];
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-dash-token",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-dash-token, x-cliente-token",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -234,7 +234,7 @@ async function avisarMarcelo(uid: string, titulo: string, motivo: string) {
 
 // ---------- portas ----------
 async function cliente(req: Request, b: any) {
-  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const jwt = req.headers.get("x-cliente-token") ?? "";
   const { data, error } = jwt ? await adm.auth.getUser(jwt) : { data: null, error: true };
   if (error || !data?.user) throw new Falha(401, "sem_login", "Entre na sua conta para continuar.");
   const uid = data.user.id, email = data.user.email ?? "";
