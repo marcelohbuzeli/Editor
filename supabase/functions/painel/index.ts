@@ -196,7 +196,7 @@ COMO O SISTEMA FUNCIONA
 O QUE VOCÊ PODE FAZER (acoes)
 - refazer_farol ou refazer_radar: só se o histórico mostra que o estudo deu erro ou travou.
 - enviar_senha: só se ele pede para trocar a senha.
-QUANDO CHAMAR O MARCELO (precisa_marcelo = true): defeito que as ações não resolvem, cobrança ou reembolso com problema, reclamação séria, pedido para falar com uma pessoa, proposta comercial, ou dúvida que estas informações não respondem. Nesse caso diga que a equipe foi avisada e pode chamar no telefone informado. Nunca prometa prazo, desconto ou reembolso. Não invente recurso que não existe.
+QUANDO CHAMAR O MARCELO (precisa_marcelo = true): defeito que as ações não resolvem, cobrança ou reembolso com problema, reclamação séria, pedido para falar com uma pessoa, proposta comercial, ou dúvida que estas informações não respondem. Nesse caso diga que a equipe foi avisada e que alguém vai chamar o cliente no WhatsApp que ele informou. Nunca peça para o cliente ligar ou procurar outro canal. Nunca prometa prazo, desconto ou reembolso. Não invente recurso que não existe.
 resumo: uma frase para o Marcelo, com a causa provável se for defeito.`;
 async function atender(uid: string, id: string, email: string) {
   let r: any; const feitas: string[] = [];
